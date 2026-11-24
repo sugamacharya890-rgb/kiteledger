@@ -107,13 +107,22 @@ function csrfToken(): string {
 
 export async function api<T = unknown>(
   path: string,
-  opts: { method?: string; body?: unknown; form?: FormData; branch?: number; headers?: Record<string, string> } = {},
+  opts: { method?: string; body?: unknown; form?: FormData; branch?: number; org?: number; headers?: Record<string, string> } = {},
 ): Promise<T> {
   const method = opts.method ?? (opts.body || opts.form ? 'POST' : 'GET')
   const headers: Record<string, string> = { ...opts.headers }
-  const branch = opts.branch ?? activeBranchId
-  if (branch) headers['X-Branch-Id'] = String(branch)
-  if (activeOrgId) headers['X-Org-Id'] = String(activeOrgId)
+  if (opts.org != null) {
+    // One call as another business the user works for, without switching the session (owner's
+    // all-brands dashboard). The server takes the business from the branch when one is sent, and
+    // falls back to the session's branch when the header is missing, so a non-number branch is sent
+    // on purpose: it is ignored and X-Org-Id decides (tenancy.middleware). Roles are still checked there.
+    headers['X-Branch-Id'] = opts.branch ? String(opts.branch) : 'none'
+    headers['X-Org-Id'] = String(opts.org)
+  } else {
+    const branch = opts.branch ?? activeBranchId
+    if (branch) headers['X-Branch-Id'] = String(branch)
+    if (activeOrgId) headers['X-Org-Id'] = String(activeOrgId)
+  }
   if (method !== 'GET') headers['X-CSRFToken'] = csrfToken()
   let body: BodyInit | undefined
   if (opts.form) body = opts.form

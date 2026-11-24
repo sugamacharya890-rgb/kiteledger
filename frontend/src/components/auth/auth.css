@@ -1,0 +1,289 @@
+/* KiteLedger signed-out screens. Tokens, the canvas and the card live in index.css
+   (`.kl`) so the loading outline matches before this chunk arrives. Calm by rule:
+   no looping or blinking motion, no decorative widgets. */
+
+.kl-num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+/* countdowns inside buttons and links: same face as the words around them, figures that don't jitter */
+.kl-card .btn .kl-num, .kl-card .link .kl-num { font-family: inherit; }
+
+/* --- card header: emblem, title, one line --- */
+.kl-emblem { display: flex; justify-content: center; margin-bottom: 12px; }
+.kl-mark { display: block; }
+.kl-step { animation: kl-in 0.32s var(--kl-ease) both; }
+@keyframes kl-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.kl-step-head { text-align: center; margin-bottom: 20px; }
+.kl-step-head h1 { font-size: 25px; font-weight: 600; letter-spacing: -0.025em; line-height: 1.2; color: var(--kl-ink); }
+.kl-step-head p { margin: 6px 0 0; color: var(--kl-ink-3); font-size: 14px; line-height: 1.45; text-wrap: balance; }
+.kl-step-head strong { color: var(--kl-ink); font-weight: 500; overflow-wrap: anywhere; }
+
+/* --- fields: crisp, quiet --- */
+.kl-card .field { margin-bottom: 12px; gap: 6px; }
+.kl-card .field-label { font-size: 13px; font-weight: 500; color: var(--kl-ink-2); }
+.kl-card input:not([type="checkbox"]) {
+  min-height: 42px; border-radius: 10px; font-size: 15px; background: var(--kl-card);
+  border: 1px solid var(--kl-line-strong); transition: border-color 0.15s var(--kl-ease), box-shadow 0.15s var(--kl-ease);
+}
+.kl-card input:focus { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-ring); }
+.kl-card .btn { border-radius: 10px; }
+.kl-card .btn-xl { min-height: 44px; margin-top: 6px; font-size: 15px; }
+.kl-card .btn-primary:disabled { opacity: 0.45; }
+.kl-card .login-links { margin-top: 14px; font-size: 13.5px; }
+.kl-card .login-links .link { font-weight: 400; }
+.kl-card .password-input .link { font-size: 13px; font-weight: 400; }
+.kl-inline-action input { padding-right: 120px; }
+
+.kl-notice { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; margin-bottom: 14px; }
+.kl-notice .icon { margin-top: 1px; }
+.kl-notice strong { font-weight: 500; }
+.kl-card .alert { border-radius: 10px; border-left-width: 1px !important; font-size: 13px; }
+
+/* --- 6-digit code: one real input over six drawn boxes (static caret, no blinking) --- */
+.kl-otp-field { margin-bottom: 12px; }
+.kl-otp-label { display: flex; justify-content: space-between; align-items: baseline; }
+.kl-otp-label .link { font-size: 13px; font-weight: 400; }
+.kl-otp { position: relative; }
+.kl-card .kl-otp-input {
+  position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; margin: 0;
+  font-size: 16px; color: transparent; caret-color: transparent; background: transparent; z-index: 1; cursor: text;
+}
+.kl-otp-boxes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.kl-otp-box {
+  height: 48px; display: grid; place-items: center; border-radius: 10px; background: var(--kl-card);
+  border: 1px solid var(--kl-line-strong); font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 22px; color: var(--kl-ink);
+  transition: border-color 0.15s var(--kl-ease), box-shadow 0.15s var(--kl-ease);
+}
+.kl-otp-box.is-active { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-ring); }
+.kl-otp.is-invalid .kl-otp-box { border-color: color-mix(in srgb, var(--bad) 60%, transparent); }
+.kl-caret { width: 1.5px; height: 22px; border-radius: 1px; background: var(--accent); }
+
+/* --- sign-up: names side by side, checks on one line --- */
+.kl-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.kl-pair > .field { min-width: 0; }
+.kl-pair input { width: 100%; }
+.kl-checks { list-style: none; margin: -2px 0 12px; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12.5px; color: var(--kl-ink-3); }
+.kl-checks li { display: flex; align-items: center; gap: 6px; }
+.kl-checks .is-ok { color: var(--good); }
+.kl-checks .is-bad { color: var(--bad); }
+
+
+/* --- below the card: static date line, appearance switch --- */
+.kl-util { display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 12.5px; color: var(--kl-ink-3); min-height: 28px; }
+/* the date reads as a quiet caption: the UI face with even-width figures, not the code font */
+.kl-util .kl-num { font-family: var(--sans); font-size: 12.5px; letter-spacing: 0.01em; }
+.kl-offline { color: var(--warn); font-weight: 500; }
+.kl-icon-btn {
+  width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; border: 0; background: transparent;
+  color: var(--kl-ink-3); cursor: pointer; transition: background-color 0.15s var(--kl-ease), color 0.15s var(--kl-ease);
+}
+.kl-icon-btn:hover { background: var(--kl-line); color: var(--kl-ink); }
+
+/* testing phase panel: collapsed under the card */
+.kl-test-login { width: 100%; border: 1px dashed var(--kl-line-strong); border-radius: 12px; padding: 10px 14px; background: var(--kl-glass); font-size: 13px; }
+.kl-test-login summary { cursor: pointer; font-weight: 500; color: var(--kl-ink-2); }
+.kl-test-login p { margin: 8px 0; }
+.kl-test-login ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 300px; overflow-y: auto; }
+.kl-test-user {
+  width: 100%; font: inherit; color: inherit; text-align: left; cursor: pointer; display: flex; flex-direction: column;
+  padding: 8px 12px; border: 1px solid var(--kl-line); border-radius: 8px; background: transparent;
+}
+.kl-test-user:hover:not(:disabled) { background: var(--surface-2); }
+.kl-test-user:disabled { opacity: 0.6; cursor: progress; }
+
+/* --- left stage: one laptop that eases into a pose per view; overlay chips and
+   captions cross-fade (all stacked, only opacity/transform change: no remounts, no jumps) --- */
+.kl { --kl-out: cubic-bezier(0.22, 1, 0.36, 1); --kl-ui-bar: #eceff5; --kl-ui-bar-2: #d9dee8; --kl-base: linear-gradient(180deg, #e4e6eb, #c8ccd4); }
+.kl[data-theme="dark"] { --kl-ui-bar: #26262a; --kl-ui-bar-2: #343439; --kl-base: linear-gradient(180deg, #3a3a3e, #232326); }
+.kl-stage-inner { height: 100%; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 48px 40px; }
+.kl-device {
+  position: relative; isolation: isolate; width: min(84%, 560px, calc((100vh - 280px) * 1.45));
+  transition: transform 0.7s var(--kl-out);
+}
+.kl-device-screen {
+  aspect-ratio: 16 / 10; border: 10px solid var(--kl-bezel); border-radius: 16px 16px 6px 6px; background: var(--kl-card); overflow: hidden;
+  box-shadow: 0 40px 80px -32px rgb(15 23 42 / 0.30), 0 2px 6px rgb(15 23 42 / 0.06);
+}
+.kl-device::before {
+  content: ""; position: absolute; z-index: -1; left: 4%; right: 4%; bottom: -26px; height: 52px; border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(30 41 82 / 0.16), rgb(30 41 82 / 0));
+}
+.kl-device-base { position: relative; height: 12px; width: 114%; margin-left: -7%; background: var(--kl-base); border-radius: 2px 2px 14px 14px; box-shadow: 0 10px 20px -10px rgb(15 23 42 / 0.35); }
+.kl-device-base::before { content: ""; position: absolute; left: 50%; top: 0; width: 14%; height: 5px; transform: translateX(-50%); border-radius: 0 0 6px 6px; background: rgb(0 0 0 / 0.08); }
+.kl-stage[data-stage="otp"] .kl-device { transform: translateY(-6px) scale(0.97); }
+.kl-stage[data-stage="signup"] .kl-device { transform: translateX(-16px) scale(0.96); }
+.kl-stage[data-stage="reset"] .kl-device { transform: translateX(16px) scale(0.96); }
+
+/* the abstract app on screen */
+.kl-ui { height: 100%; display: grid; grid-template-columns: 19% 1fr; }
+.kl-ui i, .kl-ui b { display: block; border-radius: 3px; }
+.kl-ui-side { border-right: 1px solid var(--kl-line); padding: 10% 10%; display: flex; flex-direction: column; gap: 9%; }
+.kl-ui-side i { height: 5px; background: var(--kl-ui-bar); }
+.kl-ui-side i { transition: background-color 0.5s var(--kl-out); }
+.kl-ui-side i.is-on { background: var(--accent); opacity: 0.85; }
+.kl-ui-side .kl-ui-logo { width: 14px; height: 14px; border-radius: 4px; background: var(--kl-ink); margin-bottom: 8%; }
+.kl-ui-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4%; }
+.kl-ui-tile { border: 1px solid var(--kl-line); border-radius: 6px; padding: 8% 9%; display: flex; flex-direction: column; gap: 8px; }
+.kl-ui-tile i { height: 4px; background: var(--kl-ui-bar); }
+.kl-ui-tile b { height: 8px; background: var(--kl-ui-bar-2); }
+.kl-ui-chart { flex: 1; min-height: 0; border: 1px solid var(--kl-line); border-radius: 6px; padding: 3%; }
+.kl-ui-chart svg { width: 100%; height: 100%; display: block; }
+.kl-ui-line { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.kl-ui-area { fill: var(--accent-soft); }
+
+/* screens: stacked in the main area; the current one fades in and its pieces
+   arrive one after another (--i); the others fade out together. Never looping. */
+.kl-ui-main { position: relative; min-width: 0; }
+.kl-scr {
+  position: absolute; inset: 0; padding: 5% 5% 4%; display: flex; flex-direction: column; gap: 5%;
+  opacity: 0; transition: opacity 0.35s var(--kl-out);
+}
+.kl-scr.is-on { opacity: 1; transition-delay: 0.1s; }
+.kl-scr > *, .kl-scr-center > * { opacity: 0; transform: translateY(8px); transition: opacity 0.45s var(--kl-out), transform 0.6s var(--kl-out); }
+.kl-scr.is-on > *, .kl-scr.is-on .kl-scr-center > * { opacity: 1; transform: none; transition-delay: calc(0.14s + var(--i, 0) * 0.07s); }
+.kl-scr > .kl-scr-center { opacity: 1; transform: none; }
+.kl-scr-center { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
+.kl-ui-card { border: 1px solid var(--kl-line); border-radius: 8px; background: var(--kl-card); }
+.kl-ui-card i { display: block; height: 5px; border-radius: 3px; background: var(--kl-ui-bar-2); }
+
+/* ledger: one activity bar per branch */
+.kl-ui-branches { display: flex; flex-direction: column; gap: 9px; }
+.kl-ui-branches > div { display: flex; align-items: center; gap: 10px; }
+.kl-ui-tag { width: 18px; height: 8px; border-radius: 3px; background: var(--kl-ui-bar-2); flex: none; }
+.kl-ui-track { flex: 1; height: 6px; border-radius: 3px; background: var(--kl-ui-bar); overflow: hidden; }
+.kl-ui-track span { display: block; height: 100%; border-radius: 3px; background: var(--accent); opacity: 0.35; }
+.kl-ui-branches > div:first-child .kl-ui-track span { opacity: 0.75; }
+
+/* invite: access card, setup steps, access rows */
+.kl-ui-person { display: flex; align-items: center; gap: 10px; padding: 10px 12px; width: 62%; }
+.kl-ui-person > div { flex: 1; display: flex; flex-direction: column; gap: 6px; }
+.kl-ui-avatar { width: 26px; height: 26px; border-radius: 50%; background: var(--accent-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent); flex: none; }
+.kl-ui-pill { width: 30px; height: 12px; border-radius: 6px; background: var(--accent-soft); flex: none; }
+.kl-ui-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; width: 62%; }
+.kl-ui-steps span { height: 4px; border-radius: 2px; background: var(--kl-ui-bar-2); }
+.kl-ui-steps .is-done { background: var(--accent); opacity: 0.8; }
+.kl-ui-access { width: 62%; padding: 4px 12px; }
+.kl-ui-access > div { display: flex; align-items: center; justify-content: space-between; padding: 8px 0; }
+.kl-ui-access > div + div { border-top: 1px solid var(--kl-line); }
+.kl-ui-switch { width: 22px; height: 12px; border-radius: 6px; background: var(--kl-ui-bar-2); position: relative; }
+.kl-ui-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 8px; height: 8px; border-radius: 50%; background: var(--kl-card); }
+.kl-ui-switch.is-on { background: var(--accent); }
+.kl-ui-switch.is-on::after { left: 12px; }
+
+/* reset + verify: badge, code slots */
+.kl-ui-badge { width: 44px; height: 44px; border-radius: 12px; background: var(--accent-soft); display: grid; place-items: center; }
+.kl-ui-badge svg, .kl-ui-mini svg { width: 22px; height: 22px; fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.kl-ui-slots { display: flex; gap: 6px; }
+.kl-ui-slots span { width: 22px; height: 28px; border-radius: 6px; border: 1px solid var(--kl-line-strong); background: var(--kl-card); display: grid; place-items: center; }
+.kl-ui-slots .is-filled::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--kl-ink); }
+.kl-ui-slots .is-next { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
+.kl-ui-line-card { display: flex; align-items: center; gap: 8px; padding: 8px 12px; }
+.kl-ui-mini svg { width: 16px; height: 16px; display: block; }
+.kl-ui-progress { width: 40%; height: 4px; border-radius: 2px; background: var(--kl-ui-bar); overflow: hidden; }
+.kl-ui-progress span { display: block; width: 66%; height: 100%; border-radius: 2px; background: var(--accent); }
+
+/* overlay chips */
+.kl-overlay {
+  position: absolute; opacity: 0; transform: translateY(14px) scale(0.96); pointer-events: none;
+  transition: opacity 0.4s var(--kl-out), transform 0.6s var(--kl-out);
+}
+.kl-overlay.is-on { opacity: 1; transform: none; transition-delay: 0.12s; }
+.kl-overlay > div {
+  display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 14px;
+  background: var(--kl-glass); border: 1px solid var(--kl-line); box-shadow: var(--kl-shadow);
+  -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%);
+}
+.kl-overlay i { display: block; height: 7px; border-radius: 4px; background: var(--kl-ui-bar-2); }
+.kl-overlay b { display: block; width: 28px; height: 7px; border-radius: 4px; background: var(--accent-soft); }
+.kl-overlay-signin { right: -6%; bottom: 20%; }
+.kl-overlay-otp { right: -6%; top: 16%; }
+.kl-overlay-signup { left: -7%; bottom: 22%; }
+.kl-overlay-reset { right: -7%; top: 18%; }
+.kl-chip-dot { width: 28px; height: 28px; border-radius: 8px; background: var(--accent-soft); box-shadow: inset 0 0 0 7px var(--accent-soft); position: relative; }
+.kl-chip-dot::after { content: ""; position: absolute; inset: 9px; border-radius: 3px; background: var(--accent); }
+.kl-overlay .kl-chip-icon > div { display: flex; flex-direction: column; gap: 7px; }
+.kl-chip-icon > svg { width: 34px; height: 34px; padding: 7px; border-radius: 10px; background: var(--accent-soft); fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.kl-chip-check { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); display: grid; place-items: center; }
+.kl-chip-check svg { width: 14px; height: 14px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* captions */
+.kl-captions { display: grid; max-width: 440px; margin-top: 44px; text-align: center; }
+.kl-caption { grid-area: 1 / 1; opacity: 0; transform: translateY(8px); transition: opacity 0.4s var(--kl-out), transform 0.6s var(--kl-out); }
+.kl-caption.is-on { opacity: 1; transform: none; transition-delay: 0.08s; }
+.kl-caption h2 { margin: 0; font-size: 23px; font-weight: 600; letter-spacing: -0.02em; color: var(--kl-ink); text-wrap: balance; }
+.kl-caption p { margin: 8px 0 0; font-size: 14px; line-height: 1.5; color: var(--kl-ink-3); text-wrap: balance; }
+
+/* tactile buttons: lift on hover, settle on press, ease-out, no bounce */
+.kl .btn { transition: background-color 0.2s var(--kl-out), border-color 0.2s var(--kl-out), box-shadow 0.25s var(--kl-out), transform 0.25s var(--kl-out); }
+.kl .btn-primary:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 8px 18px -8px rgb(0 113 227 / 0.6); }
+.kl .btn:active:not(:disabled) { transform: translateY(0) scale(0.99); box-shadow: none; transition-duration: 0.08s; }
+.kl-panel > .kl-util { margin-top: 12px; }
+
+/* short laptop screens: tighten the form so nothing scrolls */
+@media (max-height: 800px) and (min-width: 901px) {
+  .kl-panel { padding-top: 16px; padding-bottom: 8px; }
+  .kl-emblem { margin-bottom: 8px; }
+  .kl-step-head { margin-bottom: 16px; }
+  .kl-card .field { margin-bottom: 10px; }
+  .kl-otp-field { margin-bottom: 10px; }
+  .kl-card input:not([type="checkbox"]) { min-height: 40px; }
+  .kl-otp-box { height: 44px; }
+  .kl-captions { margin-top: 32px; }
+}
+
+/* --- entrance on first load: fade and settle up ~10px, panel first, then laptop, then caption.
+   Plays once per mount; ease-out with no overshoot. --- */
+@keyframes kl-enter { from { opacity: 0; translate: 0 10px; } to { opacity: 1; translate: 0 0; } }
+@keyframes kl-fade { from { opacity: 0; } to { opacity: 1; } }
+.kl-panel .kl-stack { animation: kl-enter 0.7s var(--kl-out) 0.05s backwards; }
+.kl-device { animation: kl-enter 0.9s var(--kl-out) 0.15s backwards; }
+.kl-captions { animation: kl-enter 0.8s var(--kl-out) 0.32s backwards; }
+.kl-panel > .kl-util { animation: kl-fade 0.6s var(--kl-out) 0.45s backwards; }
+
+@media (max-width: 380px) {
+  .kl-pair { grid-template-columns: 1fr; }
+  .kl-otp-boxes { gap: 6px; }
+  .kl-otp-box { height: 44px; font-size: 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kl-step, .kl-panel .kl-stack, .kl-device, .kl-captions, .kl-panel > .kl-util { animation: none; }
+  .kl-device, .kl-overlay, .kl-caption, .kl-ui, .kl-scr, .kl-scr > *, .kl-scr-center > * { transform: none !important; transition-delay: 0s !important; }
+  .kl *, .kl *::before, .kl *::after { transition-duration: 0.01ms !important; }
+}
+
+/* --- Brand panel (2026-11-24): the stage is a deep-blue brand surface in both themes; the form panel
+   stays light and calm. Ink inside the stage is white; the laptop keeps its own light screen. --- */
+.kl .kl-stage {
+  position: relative; color: #fff; border-right: 0; box-shadow: none;
+  --kl-stage: #0b2f6b;
+  background:
+    radial-gradient(70% 55% at 50% 40%, rgb(64 140 255 / 0.28) 0%, rgb(64 140 255 / 0) 70%),
+    radial-gradient(60% 50% at 0% 100%, rgb(0 30 90 / 0.55) 0%, rgb(0 30 90 / 0) 70%),
+    linear-gradient(160deg, #0d3a85 0%, #0a2a63 55%, #071d47 100%);
+  background-color: var(--kl-stage);
+}
+.kl-stage-brand { position: absolute; top: 28px; left: 32px; display: flex; align-items: center; gap: 10px; z-index: 1; --kl-ink: #ffffff; --kl-mark-facet: #7cb6ff; --kl-card: #0b2f6b; }
+.kl-stage-brand > span { display: flex; flex-direction: column; line-height: 1.15; }
+.kl-stage-brand strong { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+.kl-stage-brand span span { font-size: 12px; color: rgb(255 255 255 / 0.66); }
+.kl .kl-caption h2 { color: #fff; }
+.kl .kl-caption p { color: rgb(255 255 255 / 0.72); }
+.kl .kl-device::before { background: radial-gradient(closest-side, rgb(0 8 30 / 0.45), rgb(0 8 30 / 0)); }
+.kl .kl-device-screen { box-shadow: 0 40px 80px -28px rgb(0 8 30 / 0.65), 0 0 0 1px rgb(255 255 255 / 0.06); }
+
+/* Crisp, not sluggish: state changes 220–320ms; entrance staggered but done in under half a second. */
+.kl-device { transition-duration: 0.32s; }
+.kl-overlay { transition: opacity 0.22s var(--kl-out), transform 0.32s var(--kl-out); }
+.kl-overlay.is-on { transition-delay: 0.06s; }
+.kl-caption { transition: opacity 0.22s var(--kl-out), transform 0.32s var(--kl-out); }
+.kl-caption.is-on { transition-delay: 0.04s; }
+.kl-ui-side i { transition-duration: 0.24s; }
+.kl-panel .kl-stack { animation-duration: 0.32s; animation-delay: 0s; }
+.kl-device { animation-duration: 0.32s; animation-delay: 0.06s; }
+.kl-captions { animation-duration: 0.32s; animation-delay: 0.12s; }
+.kl-stage-brand { animation: kl-fade 0.24s var(--kl-out) both; }
+.kl-panel > .kl-util { animation-duration: 0.24s; animation-delay: 0.16s; }
+@media (prefers-reduced-motion: reduce) {
+  .kl-stage-brand { animation: none; }
+}
+.kl-scr { transition-duration: 0.24s; }
+.kl-scr.is-on { transition-delay: 0.04s; }
+.kl-scr > *, .kl-scr-center > * { transition: opacity 0.22s var(--kl-out), transform 0.3s var(--kl-out); }

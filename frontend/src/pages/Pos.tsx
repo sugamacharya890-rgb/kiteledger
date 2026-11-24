@@ -86,15 +86,17 @@ const ProductTile = memo(function ProductTile({ product: p, inCart, onPick }: {
 }) {
   const tag = p.stock_estimate <= 0 ? 'out' : p.stock_estimate <= LOW_STOCK ? 'low' : ''
   return (
-    <button className={`prod-card ${inCart ? 'in-cart' : ''}`} onClick={() => onPick(p)}>
+    <button className={`prod-card ${inCart ? 'in-cart' : ''} ${tag ? `is-${tag}` : ''}`} onClick={() => onPick(p)}>
       <span className="prod-card-top">
         <ProductThumb src={p.thumb} />
-        <span className="prod-name">{p.name}</span>
-        <span className={`stock-tag ${tag}`}>{p.stock_estimate}</span>
+        <span className={`stock-tag ${tag}`} title="In stock at this outlet">{p.stock_estimate}</span>
       </span>
+      <span className="prod-name">{p.name}</span>
       <span className="prod-sku">{p.sku}</span>
-      <span className="prod-price">{npr(p.sale_price_paisa)}</span>
-      <span className="prod-add"><Icon name="plus" size={14} /></span>
+      <span className="prod-foot">
+        <span className="prod-price">{npr(p.sale_price_paisa)}</span>
+        <span className="prod-add" aria-hidden><Icon name={inCart ? 'check' : 'plus'} size={14} /></span>
+      </span>
     </button>
   )
 })
@@ -518,18 +520,20 @@ export default function Pos() {
   return (
     <div className="pos">
       <div className="pos-bar">
-        <span className="input-icon">
-          <Icon name="printer" size={16} />
+        <label className="till-pick">
+          <Icon name="printer" size={15} />
           <select aria-label="Register" value={registerId ?? ''} onChange={(e) => chooseRegister(Number(e.target.value))}>
             {config.registers.map((r) => (
               <option key={r.id} value={r.id}>{r.name} ({r.code})</option>
             ))}
           </select>
-        </span>
+        </label>
         {shift ? (
-          <span className="shift-info"><Icon name="clock" size={15} /> Shift by {shift.cashier_name} · opened {new Date(shift.opened_at).toLocaleTimeString()}</span>
+          <span className="shift-pill" title={`Opened ${new Date(shift.opened_at).toLocaleString()}`}>
+            <span className="shift-dot" aria-hidden />{shift.cashier_name}<span className="shift-since">since {new Date(shift.opened_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+          </span>
         ) : (
-          <Badge tone="warn">No open shift</Badge>
+          <span className="shift-pill closed">No open shift</span>
         )}
         <span className="spacer" />
         {!online && <Badge tone="bad">Offline — cash only, sales queue for sync</Badge>}
@@ -537,7 +541,7 @@ export default function Pos() {
           <Badge tone="warn">Cached login {sessionHours.toFixed(0)}h old</Badge>
         )}
         <Button kind="ghost" onClick={() => setModal('devices')}><Icon name="printer" size={16} /> Devices</Button>
-        <Button kind="ghost" onClick={() => setModal('tools')}><Icon name="settings" size={16} /> Register tools</Button>
+        <Button kind="ghost" onClick={() => setModal('tools')}><Icon name="settings" size={16} /> Till tools</Button>
         {shift && <Button onClick={() => setModal('close-shift')}><Icon name="lock" size={16} /> Close shift</Button>}
       </div>
       <ErrorBox error={error} />
@@ -569,19 +573,21 @@ export default function Pos() {
                 <input
                   ref={searchRef}
                   autoFocus
-                  placeholder="Scan barcode or search name / SKU (F2)"
+                  placeholder="Scan a barcode or search products"
+                  aria-label="Scan a barcode or search by name or SKU (F2)"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                 />
+                <kbd className="scan-kbd" aria-hidden>F2</kbd>
                 <button type="button" className="icon-btn scan-camera" title="Use the camera (a plugged-in scanner doesn't need this: just scan)" aria-label="Scan with camera" onClick={() => setCamera(true)}>
                   <Icon name="qr" size={20} />
                 </button>
               </form>
             </div>
-            <div className="pos-panel">
+            <div className="pos-panel pos-products">
               <div className="prod-head">
                 <h2>{query.trim() ? 'Search results' : 'Products'}</h2>
-                <span className="muted small">{gridTotal} items{lowCount ? ` · ${lowCount} low or out of stock` : ''}</span>
+                <span className="prod-count">{gridTotal} items{lowCount ? <> · <span className="text-warn">{lowCount} low or out</span></> : null}</span>
               </div>
               {!grid.length && <div className="empty">No products match “{query}”.</div>}
               <div className="prod-grid">
@@ -592,33 +598,39 @@ export default function Pos() {
           </section>
 
           <aside className="pos-right">
-            {/* The bill being built, drawn as the receipt the customer will get. */}
-            <div className="receipt-wrap">
-            <div className="receipt" aria-label="Current bill">
-            <div className="receipt-head">
-              <strong>{config.seller.name || config.branch.name}</strong>
-              <span>{config.branch.name}{register ? ` · ${register.name}` : ''}</span>
-              <span>{invoice.type === 'full' ? 'Tax invoice · कर बीजक' : 'Abbreviated tax invoice'}</span>
-            </div>
-            <div className="receipt-buyer">
-              <button className="link" onClick={() => setModal('buyer')}>
-                {buyer.name ? `${buyer.name}${buyer.pan ? ` · PAN ${buyer.pan}` : ''}` : 'Add buyer or PAN'}
+            {/* The sale being built. */}
+            <section className="order" aria-label="Current sale">
+              <header className="order-head">
+                <div>
+                  <h2>Current sale</h2>
+                  <span className="order-sub" title={config.seller.name || undefined}>{config.branch.name}{register ? ` · ${register.name}` : ''}</span>
+                </div>
+                <span className={`order-type ${invoice.type}`}>{invoice.type === 'full' ? 'Tax invoice · कर बीजक' : 'Abbreviated invoice'}</span>
+              </header>
+              <button type="button" className={`order-buyer ${buyer.name ? 'has-buyer' : ''}`} onClick={() => setModal('buyer')}>
+                <Icon name="user" size={15} />
+                <span>{buyer.name ? `${buyer.name}${buyer.pan ? ` · PAN ${buyer.pan}` : ''}` : 'Add buyer or PAN'}</span>
+                <span className="order-lines fig">{cart.length} line{cart.length === 1 ? '' : 's'}</span>
               </button>
-              <span className="fig muted">{cart.length} line{cart.length === 1 ? '' : 's'}</span>
-              {invoice.problem && cart.length > 0 && <div className="alert alert-warn small">{invoice.problem}</div>}
-            </div>
-            <div className="cart">
-              {cart.map((c, i) => (
-                <CartRow key={i} item={c} line={totals?.lines[i]} onChange={(p) => updateLine(i, p)} onRemove={() => removeLine(i)} />
-              ))}
-              {!cart.length && (
-                <div className="cart-empty">Scan or tap a product to start a sale</div>
-              )}
-            </div>
-              <div className="totals receipt-totals">
+              {invoice.problem && cart.length > 0 && <div className="alert alert-warn small order-alert">{invoice.problem}</div>}
+              <div className="cart">
+                {cart.map((c, i) => (
+                  <CartRow key={i} item={c} line={totals?.lines[i]} onChange={(p) => updateLine(i, p)} onRemove={() => removeLine(i)} />
+                ))}
+                {!cart.length && (
+                  <div className="cart-empty">
+                    <span className="cart-empty-icon" aria-hidden><Icon name="cart" size={22} /></span>
+                    <strong>No items yet</strong>
+                    <span>Scan a barcode or tap a product</span>
+                    <span className="cart-keys"><kbd>F2</kbd> search <kbd>F9</kbd> cash</span>
+                  </div>
+                )}
+              </div>
+              <div className="totals order-totals">
                 <Row label="Subtotal (excl. tax)" value={totals?.subtotal_paisa ?? 0} />
-                <Row label="Discount" value={-(totals?.discount_total_paisa ?? 0)} />
-                {totals && Object.entries(totals.tax_by_rate).map(([rate, amt]) => <Row key={rate} label={`VAT ${rate}%`} value={amt} />)}
+                {!!totals?.discount_total_paisa && <Row label="Discount" value={-(totals?.discount_total_paisa ?? 0)} />}
+                {/* zero-rated lines add a "VAT 0% · Rs 0.00" row that says nothing on screen (the printed bill keeps its own layout) */}
+                {totals && Object.entries(totals.tax_by_rate).filter(([, amt]) => amt !== 0).map(([rate, amt]) => <Row key={rate} label={`VAT ${rate}%`} value={amt} />)}
                 {!!totals?.excise_total_paisa && <Row label="Excise" value={totals.excise_total_paisa} />}
                 {!!totals?.hst_total_paisa && <Row label="Health Service Tax" value={totals.hst_total_paisa} />}
                 {!!totals?.esf_total_paisa && <Row label="Education Service Fee" value={totals.esf_total_paisa} />}
@@ -635,23 +647,25 @@ export default function Pos() {
                 )}
                 {needsApproval && <Badge tone="warn">Discount needs manager approval</Badge>}
               </div>
-            </div>
-            </div>
+            </section>
             <div className="bill-actions">
               <div className="pay-buttons">
-                <Button kind="primary" className="btn-xl" disabled={!cart.length || !!priced.error || !!invoice.problem} onClick={() => setModal('cash')}>
-                  <Icon name="wallet" /> Cash (F9)
+                <Button kind="primary" className="btn-pay" disabled={!cart.length || !!priced.error || !!invoice.problem} onClick={() => setModal('cash')}>
+                  <span className="pay-label"><Icon name="wallet" size={17} /> Cash <kbd>F9</kbd></span>
+                  <span className="pay-amt">{npr(totals?.total_paisa ?? 0)}</span>
                 </Button>
                 <Button
-                  className="btn-xl"
+                  className="btn-pay"
                   disabled={!cart.length || !!priced.error || !online || !!invoice.problem || config.fonepay_backend === 'disabled'}
                   title={config.fonepay_backend === 'disabled' ? 'FonePay is not set up on this server' : online ? '' : 'FonePay needs internet'}
                   onClick={() => setModal('fonepay')}
                 >
-                  <Icon name="qr" /> FonePay
+                  <span className="pay-label"><Icon name="qr" size={17} /> FonePay QR</span>
+                  <span className="pay-amt">{npr(priced.digital?.total_paisa ?? totals?.total_paisa ?? 0)}</span>
                 </Button>
               </div>
               <Button
+                className="btn-other"
                 disabled={!cart.length || !!priced.error || !online || !!invoice.problem}
                 title={online ? '' : 'Needs internet'}
                 onClick={() => setModal('other')}
@@ -805,7 +819,8 @@ function CartRow({ item, line, onChange, onRemove }: {
       </div>
       <div className="cart-line-bottom">
         <div className="cart-line-meta">
-          <span>{npr(item.product.sale_price_paisa)} each · VAT {Number(item.product.tax_rate)}%{item.product.tax_inclusive ? ' incl.' : ''}</span>
+          <span className="fig">{npr(item.product.sale_price_paisa)} × {item.qty}</span>
+          <span>VAT {Number(item.product.tax_rate)}%{item.product.tax_inclusive ? ' incl.' : ''}</span>
           <button className="link small" onClick={() => setEditing((v) => !v)}>
             {line?.line_discount_paisa ? `−${npr(line.line_discount_paisa)}` : '+ discount'}
           </button>
@@ -1159,7 +1174,8 @@ function OpenShift({ register, online, onOpened }: { register: RegisterCfg; onli
   const [busy, setBusy] = useState(false)
   const cash = toPaisa(raw)
   return (
-    <div className="card narrow">
+    <div className="card narrow open-shift">
+      <span className="open-shift-icon" aria-hidden><Icon name="lock" size={22} /></span>
       <h2>Open shift on {register.name}</h2>
       <p className="muted">Count the drawer and enter the starting cash</p>
       {!online && <div className="alert alert-warn">Opening a shift needs a connection</div>}

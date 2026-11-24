@@ -1,127 +1,169 @@
-import { Link } from 'react-router-dom'
-import { InlineBar } from '../components/charts'
+import { useEffect, useState } from 'react'
+import { useAuth } from '../auth'
+import { count, nprCompact, pct, TrendChart } from '../components/analytics'
+import { useCbmsState } from '../components/dashboard/cbms'
+import { exportWorkbook, loadAnalytics, periodDays, periodLabel, type Analytics, type DashboardData, type Period } from '../components/dashboard/data'
+import { KpiGrid } from '../components/dashboard/KpiGrid'
+import { RemoveBusinessModal } from '../components/dashboard/BusinessModals'
+import { AddOutletModal } from '../components/dashboard/OutletModals'
+import { LowStockCard } from '../components/dashboard/LowStockCard'
+import { OutletWorkbench } from '../components/dashboard/OutletWorkbench'
+import { ScopeBar } from '../components/dashboard/ScopeBar'
+import { TopCategories } from '../components/dashboard/TopCategories'
+import { GroupOverview } from '../components/dashboard/GroupOverview'
+import { useGroupView } from '../components/dashboard/brands'
+import { useOutletScope } from '../components/dashboard/scope'
+import { SetupPill } from '../components/dashboard/SetupBanner'
+import { DashboardSkeleton } from '../components/dashboard/Skeleton'
 import SalesAnalytics from '../components/SalesAnalytics'
-import { Badge, ErrorBox, fmtDate, PageHead, PageSkeleton, useLoad } from '../components/ui'
-import { Icon } from '../components/Icon'
-import { api } from '../lib/api'
+import { ReportTables } from '../components/stats'
 import { TurnoverMeter } from '../components/TurnoverMeter'
-import { AttentionList, OverviewStat, ReportTables, type BranchSummary, type ReportLists } from '../components/stats'
+import { Badge, Button, ErrorBox, fmtDate, PageSkeleton, useLoad } from '../components/ui'
+import { api } from '../lib/api'
 import { npr } from '../lib/money'
 
-interface DashboardData extends ReportLists {
-  totals: { today: number; week: number; month: number; inventory_value_paisa: number; stock_conflicts: number; pending_pos: number; low_stock: number }
-  branches: BranchSummary[]
-  fonepay_mismatches: { id: number; branch__code: string | null; prn: string; kind: string; found_at: string }[]
-}
-
-interface SetupStatus { products: boolean; stock: boolean; suppliers: boolean; staff: boolean; sale: boolean }
-
-const SETUP_STEPS: { key: keyof SetupStatus; title: string; why: string; to: string; action: string }[] = [
-  { key: 'products', title: 'Add your products', why: 'Name, price and VAT. Give opening stock in the same form', to: '/products', action: 'Products' },
-  { key: 'stock', title: 'Put stock in', why: "The till can't sell what a branch doesn't have: opening stock, Inventory → Adjust, or a purchase", to: '/inventory', action: 'Inventory' },
-  { key: 'suppliers', title: 'Add a supplier', why: 'So purchases record who you bought from and the VAT you can claim', to: '/purchasing', action: 'Purchasing' },
-  { key: 'staff', title: 'Add your staff', why: 'Each person gets their own login and a role per branch', to: '/admin', action: 'Users & access' },
-  { key: 'sale', title: 'Make your first sale', why: 'Open a shift on a till, scan or search, take payment', to: '/pos', action: 'Point of Sale' },
-]
-
-/** First-run checklist: ticks itself off from real data, disappears when done. */
-function SetupChecklist() {
-  const { data } = useLoad(() => api<SetupStatus>('setup-status'), [])
-  if (!data) return null
-  const done = SETUP_STEPS.filter((s) => data[s.key]).length
-  if (done === SETUP_STEPS.length) return null
-  return (
-    <section className="card setup">
-      <h2>Get your shop running <span className="muted small fig">{done} of {SETUP_STEPS.length} done</span></h2>
-      <ol className="setup-list">
-        {SETUP_STEPS.map((s) => (
-          <li key={s.key} className={data[s.key] ? 'done' : ''}>
-            <span className="setup-tick" aria-label={data[s.key] ? 'Done' : 'To do'}>{data[s.key] && <Icon name="check" size={14} />}</span>
-            <span><span className="setup-title">{s.title}</span><span className="setup-why">{s.why}</span></span>
-            {data[s.key] ? <span /> : <Link className="btn btn-default" to={s.to}>{s.action}</Link>}
-          </li>
-        ))}
-      </ol>
-    </section>
-  )
-}
-
+/**
+ * The owner's home. Someone in several businesses starts on Mode A, every brand
+ * combined (GroupOverview); a brand card or pill opens Mode B, that business's
+ * own dashboard (below). With one business, Mode B is all there is.
+ */
 export default function Dashboard() {
-  const { data, error } = useLoad(() => api<DashboardData>('reports/dashboard'), [])
-  if (error) return <ErrorBox error={error} />
-  if (!data) return <PageSkeleton tiles={4} />
-  const maxMonth = Math.max(...data.branches.map((b) => b.month.total_paisa))
+  const { me } = useAuth()
+  const group = useGroupView()
+  const [period, setPeriod] = useState<Period>(7)
+  const multi = (me?.businesses.length ?? 0) > 1
+  return multi && group
+    ? <GroupOverview period={period} onPeriod={setPeriod} />
+    : <BrandDashboard period={period} onPeriod={setPeriod} />
+}
+
+/** Mode B: one business (the active one), all its outlets or one. */
+function BrandDashboard({ period, onPeriod }: { period: Period; onPeriod: (p: Period) => void }) {
+  const { me, canOrg, refresh } = useAuth()
+  const scope = useOutletScope()
+  const [inspect, setInspect] = useState<number | null>(typeof scope === 'number' ? scope : null)
+  const [adding, setAdding] = useState(false)
+  const [removingBusiness, setRemovingBusiness] = useState(false)
+  const [more, setMore] = useState(false)
+  const dash = useLoad(() => api<DashboardData>('reports/dashboard'), [me?.active_org_id])
+  const data = dash.data
+  // A scope pointing at a branch that isn't in this business (switched business) means "all".
+  const inScope = typeof scope === 'number' && data?.branches.some((b) => b.branch_id === scope) ? scope : 'all'
+  const days = periodDays(period)
+  // Figures belong to the period and outlets they were asked for: a stale answer
+  // shows as a loading outline, never as the new period's numbers.
+  const key = `${me?.active_org_id}:${days}:${inScope}`
+  const [loaded, setLoaded] = useState<{ key: string; data: Analytics } | null>(null)
+  const [analyticsError, setAnalyticsError] = useState<string | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    loadAnalytics(days, inScope)
+      .then((a) => { if (!cancelled) { setLoaded({ key, data: a }); setAnalyticsError(null) } })
+      .catch((e) => { if (!cancelled) setAnalyticsError((e as Error).message) })
+    return () => { cancelled = true }
+  }, [days, inScope, key])
+  const analytics = loaded?.key === key ? loaded.data : null
+  const canManage = canOrg('branches.manage')
+  const cbms = useCbmsState(me?.active_org_id, canManage)
+  // The header's outlet picker moves the inspector too (adjusted while rendering, not in an effect).
+  const [seenScope, setSeenScope] = useState(scope)
+  if (seenScope !== scope) {
+    setSeenScope(scope)
+    if (typeof scope === 'number') setInspect(scope)
+  }
+
+  if (dash.error) return <ErrorBox error={dash.error} />
+  if (!data) return <DashboardSkeleton />
+
+  const activeBusiness = me?.businesses.find((b) => b.id === me.active_org_id)
+  const summaries = inScope === 'all' ? data.branches : data.branches.filter((b) => b.branch_id === inScope)
+  const scopeName = inScope === 'all' ? `All outlets · ${data.branches.length} outlet${data.branches.length === 1 ? '' : 's'}` : `${summaries[0].code} · ${summaries[0].name}`
+  const lists = inScope === 'all' ? data : {
+    ...data,
+    low_stock: data.low_stock.filter((r) => r.branch === summaries[0].code),
+    slow_movers: data.slow_movers.filter((r) => r.branch === summaries[0].code),
+    stock_conflicts: data.stock_conflicts.filter((r) => r.branch__code === summaries[0].code),
+  }
+
   return (
-    <div>
-      <PageHead title="Organization dashboard" sub={`${data.branches.length} branches · sales use each branch's local day`} />
-      <SetupChecklist />
-      <div className="dash-row">
-        <section className="card">
-          <h2>Sales overview</h2>
-          <div className="overview">
-            <OverviewStat label="Today" value={npr(data.totals.today)} />
-            <OverviewStat label="This week" value={npr(data.totals.week)} />
-            <OverviewStat label="This month" value={npr(data.totals.month)} />
-            <OverviewStat label="Inventory value" value={npr(data.totals.inventory_value_paisa)} />
-          </div>
+    <div className="dash dash-enter" key={me?.active_org_id ?? 0}>
+      <header className="dash-head">
+        <div>
+          <h1>{me?.active_org_name ?? 'Dashboard'}</h1>
+          <p className="dash-sub">{scopeName} · {periodLabel(period)} · each outlet's local day</p>
+        </div>
+        <span className="dash-head-actions">
+          <SetupPill />
+          {canManage && activeBusiness && <Button kind="ghost" onClick={() => setRemovingBusiness(true)}>Remove business…</Button>}
+        </span>
+      </header>
+
+      <ScopeBar group={false} period={period} onPeriod={onPeriod} outlets={data.branches} outlet={inScope}
+        onAddOutlet={canManage ? () => setAdding(true) : undefined}
+        onExport={() => exportWorkbook({ orgName: me?.active_org_name ?? 'business', days, branch: inScope, businessWide: true })} />
+
+      <KpiGrid period={period} analytics={analytics} summaries={summaries} cbms={cbms} />
+      <ErrorBox error={analyticsError} />
+
+      <OutletWorkbench data={data} selected={inspect} onSelect={setInspect} orgName={me?.active_org_name ?? 'business'} canManage={canManage} />
+
+      <div className="dash-analytics">
+        <section className="panel">
+          <header className="panel-head"><h2>Revenue</h2><span className="muted small">{periodLabel(period === 'today' ? 7 : period)} vs the period before</span></header>
+          {analytics
+            ? <TrendChart title="Revenue per day" seriesLabel="Revenue" previousLabel="Previous period" format={npr} axisFormat={nprCompact}
+                points={analytics.daily.map((d) => ({ date: d.date, value: d.revenue_paisa, previous: d.previous_revenue_paisa, extra: [['Bills', count(d.transactions)]] }))} />
+            : <PageSkeleton rows={4} />}
         </section>
-        <section className="card">
-          <h2>Needs attention</h2>
-          <AttentionList rows={[
-            { label: 'Stock conflicts', value: data.totals.stock_conflicts, tone: 'bad', hint: 'oversold', to: '#stock-conflicts' },
-            { label: 'FonePay mismatches', value: data.fonepay_mismatches.length, tone: 'bad', to: '#fonepay-mismatches' },
-            { label: 'Sales to review', value: data.branches.reduce((a, b) => a + b.needs_review, 0), tone: 'warn', hint: 'per branch below', to: '#branch-comparison' },
-            { label: 'Low stock', value: data.totals.low_stock, tone: 'warn', to: '#low-stock' },
-            { label: 'Purchase orders pending', value: data.totals.pending_pos, to: '/purchasing' },
-          ]} />
-        </section>
+        <TopCategories analytics={analytics} periodText={periodLabel(period === 'today' ? 7 : period)} canEditCatalog={canOrg('catalog.manage')} />
       </div>
-      <h2 className="section-title">Sales analytics</h2>
-      <SalesAnalytics branches={data.branches.map((b) => ({ id: b.branch_id, code: b.code, name: b.name }))} />
-      <h2 className="section-title">Branches &amp; stock</h2>
-      <TurnoverMeter />
-      <section className="card" id="branch-comparison">
-        <h2>Branch comparison</h2>
-        <div className="table-scroll">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Branch</th><th className="num">Today</th><th className="num">Week</th><th>Month</th>
-                <th className="num">Inventory</th><th className="num">Low</th><th className="num">Negative</th><th className="num">Conflicts</th><th className="num">Review</th>
-              </tr>
-            </thead>
+      <div className="dash-ops">
+        <LowStockCard rows={lists.low_stock} />
+        <section className="panel dash-products">
+          <header className="panel-head"><h2>Top products</h2><span className="muted small">{periodLabel(period === 'today' ? 7 : period)}</span></header>
+          <table className="table top-products">
+            <thead><tr><th>Product</th><th className="num">Qty</th><th className="num">Revenue (Rs)</th><th className="num">Margin</th></tr></thead>
             <tbody>
-              {data.branches.map((b) => (
-                <tr key={b.branch_id}>
-                  <td><strong>{b.code}</strong> <span className="muted small">{b.name}</span></td>
-                  <td className="num">{npr(b.today.total_paisa)}</td>
-                  <td className="num">{npr(b.week.total_paisa)}</td>
-                  <td><div className="bar-cell"><InlineBar value={b.month.total_paisa} max={maxMonth} /><span>{npr(b.month.total_paisa)}</span></div></td>
-                  <td className="num">{npr(b.inventory_value_paisa)}</td>
-                  <td className="num">{b.low_stock}</td>
-                  <td className={`num ${b.negative_stock ? 'text-bad' : ''}`}>{b.negative_stock}</td>
-                  <td className={`num ${b.stock_conflicts ? 'text-bad' : ''}`}>{b.stock_conflicts}</td>
-                  <td className="num">{b.needs_review}</td>
+              {analytics?.top_products.slice(0, 8).map((p) => (
+                <tr key={p.product_id}>
+                  <td><span className="tp-name">{p.name}</span><span className="tp-sku">{p.sku}</span></td>
+                  <td className="num">{count(p.qty)}</td>
+                  <td className="num">{npr(p.revenue_paisa).replace(/^Rs /, '')}</td>
+                  <td className="num">{pct(p.margin_bp)}</td>
                 </tr>
               ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-      <ReportTables data={data} />
-      {data.fonepay_mismatches.length > 0 && (
-        <section className="card" id="fonepay-mismatches">
-          <h2>FonePay reconciliation mismatches</h2>
-          <table className="table">
-            <thead><tr><th>Branch</th><th>PRN</th><th>Kind</th><th>Found</th></tr></thead>
-            <tbody>
-              {data.fonepay_mismatches.map((m) => (
-                <tr key={m.id}><td>{m.branch__code ?? '—'}</td><td>{m.prn}</td><td><Badge tone="bad">{m.kind.replace(/_/g, ' ')}</Badge></td><td>{fmtDate(m.found_at)}</td></tr>
-              ))}
+              {analytics && !analytics.top_products.length && <tr><td colSpan={4} className="empty">No sales in this period</td></tr>}
             </tbody>
           </table>
         </section>
-      )}
+      </div>
+
+      <details className="dash-more" open={more} onToggle={(e) => setMore((e.target as HTMLDetailsElement).open)}>
+        <summary>Detailed analytics, stock lists and turnover</summary>
+        {more && (
+          <div className="dash-more-body">
+            <SalesAnalytics branches={data.branches.map((b) => ({ id: b.branch_id, code: b.code, name: b.name }))} />
+            <TurnoverMeter />
+            <ReportTables data={lists} />
+            {data.fonepay_mismatches.length > 0 && (
+              <section className="card" id="fonepay-mismatches">
+                <h2>FonePay reconciliation mismatches</h2>
+                <table className="table">
+                  <thead><tr><th>Branch</th><th>PRN</th><th>Kind</th><th>Found</th></tr></thead>
+                  <tbody>
+                    {data.fonepay_mismatches.map((m) => (
+                      <tr key={m.id}><td>{m.branch__code ?? '—'}</td><td>{m.prn}</td><td><Badge tone="bad">{m.kind.replace(/_/g, ' ')}</Badge></td><td>{fmtDate(m.found_at)}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </section>
+            )}
+          </div>
+        )}
+      </details>
+
+      {removingBusiness && activeBusiness && <RemoveBusinessModal business={activeBusiness} onClose={() => setRemovingBusiness(false)} />}
+      {adding && <AddOutletModal onClose={() => setAdding(false)} onAdded={() => { setAdding(false); void refresh(); dash.reload() }} />}
     </div>
   )
 }

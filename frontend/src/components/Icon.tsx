@@ -43,6 +43,7 @@ const PATHS: Record<string, string> = {
   layers: 'M12 2 2 7l10 5 10-5zM2 17l10 5 10-5M2 12l10 5 10-5',
   chevron: 'M6 9l6 6 6-6',
   'chevron-right': 'M9 6l6 6-6 6',
+  menu: 'M4 7h16M4 12h16M4 17h16',
   sync: 'M21 12a9 9 0 0 1-15.5 6.2L3 16M3 12a9 9 0 0 1 15.5-6.2L21 8M21 3v5h-5M3 21v-5h5',
 }
 

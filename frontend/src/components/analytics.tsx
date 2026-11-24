@@ -7,7 +7,8 @@
  * palette in fixed slot order (--cat-1..5), so a method keeps its colour
  * whatever is filtered. Magnitude (heatmap) uses one blue ramp, light → dark.
  */
-import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react'
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
+import { smoothPath } from '../lib/curves'
 import { npr } from '../lib/money'
 
 // --- formatting ---------------------------------------------------------------
@@ -108,7 +109,8 @@ export function TrendChart({ points, format, axisFormat, seriesLabel, previousLa
   const x = (i: number) => pad.l + (n < 2 ? (W - pad.l - pad.r) / 2 : (i * (W - pad.l - pad.r)) / (n - 1))
   const y = (v: number) => pad.t + (H - pad.t - pad.b) * (1 - v / top)
   const base = H - pad.b
-  const line = (vals: number[]) => vals.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('')
+  const line = (vals: number[]) => smoothPath(vals.map((v, i) => [x(i), y(v)]))
+  const gradientId = `trend-fill-${useId().replace(/:/g, '')}`
   const cur = line(points.map((p) => p.value))
   const area = n ? `${cur}L${x(n - 1).toFixed(1)},${base}L${x(0).toFixed(1)},${base}Z` : ''
   const prev = showPrev ? line(points.map((p) => p.previous ?? 0)) : ''
@@ -150,7 +152,13 @@ export function TrendChart({ points, format, axisFormat, seriesLabel, previousLa
             <text key={p.date} x={x(i)} y={H - 8} textAnchor={i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'} className="tick">{shortDate(p.date)}</text>
           ) : null)}
           {showPrev && <path d={prev} className="line-previous" />}
-          <path d={area} className="area" />
+          <defs>
+            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" className="area-top" />
+              <stop offset="100%" className="area-bottom" />
+            </linearGradient>
+          </defs>
+          <path d={area} className="area" fill={`url(#${gradientId})`} />
           <path d={cur} className="line-current" />
           {n > 0 && hover == null && <circle cx={x(n - 1)} cy={y(points[n - 1].value)} r={4} className="dot-current" />}
           {hp && (
@@ -166,16 +174,25 @@ export function TrendChart({ points, format, axisFormat, seriesLabel, previousLa
             onPointerLeave={() => setHover(null)} onFocus={() => setHover(n - 1)} onBlur={() => setHover(null)} onKeyDown={onKey} />
         </svg>
         {hp && (
-          <div className="tooltip chart-tip" style={{ left: tipLeft, transform: flip ? 'translateX(calc(-100% - 12px))' : 'translateX(12px)' }}>
+          <div className="tooltip chart-tip" style={{ transform: `translateX(${flip ? `calc(${tipLeft}px - 100% - 12px)` : `${tipLeft + 12}px`})` }}>
             <div className="muted small">{longDate(hp.date)}</div>
             <div className="tip-row"><i className="key-line key-current" /><strong>{format(hp.value)}</strong><span className="muted">{seriesLabel}</span></div>
             {showPrev && <div className="tip-row"><i className="key-line key-previous" /><strong>{format(hp.previous ?? 0)}</strong><span className="muted">{previousLabel}</span></div>}
+            {showPrev && <div className="tip-row tip-extra"><TipDelta now={hp.value} before={hp.previous ?? 0} /></div>}
             {hp.extra?.map(([k, v]) => <div key={k} className="tip-row tip-extra"><strong>{v}</strong><span className="muted">{k}</span></div>)}
           </div>
         )}
       </div>
     </figure>
   )
+}
+
+/** The tooltip's change line: percent from integer amounts, no colour judgement beyond up/down. */
+function TipDelta({ now, before }: { now: number; before: number }) {
+  if (!before) return <span className="tip-delta muted">{now ? 'nothing the same day before' : 'no sales either day'}</span>
+  const change = ((now - before) / before) * 100
+  const up = change >= 0
+  return <span className={`tip-delta ${up ? 'up' : 'down'}`}>{up ? '▲' : '▼'} {Math.abs(change).toFixed(1)}% <span className="muted">vs same day before</span></span>
 }
 
 // --- heatmap: weekday × hour -------------------------------------------------------
@@ -260,16 +277,19 @@ export function heatmapRows(cells: HeatCell[]) {
 
 // --- ranked horizontal bars -----------------------------------------------------------
 
-interface RankedRow { key: string; label: string; sub?: string; value: number; display: string; note?: ReactNode }
+interface RankedRow { key: string; label: string; sub?: string; value: number; display: string; note?: ReactNode; onSelect?: () => void }
 
+/** Ranked bars. A row with ``onSelect`` opens something (a brand's dashboard): click or Enter. */
 export function RankedBars({ rows, label }: { rows: RankedRow[]; label: string }) {
   const max = Math.max(1, ...rows.map((r) => r.value))
   if (!rows.length) return <div className="empty">No sales in this period</div>
   return (
     <div className="ranked" role="list" aria-label={label}>
-      {rows.map((r) => (
-        <div key={r.key} className="ranked-row" role="listitem" tabIndex={0}
-          aria-label={`${r.label}: ${r.display}${r.sub ? `, ${r.sub}` : ''}`}>
+      {rows.map((r, i) => (
+        <div key={r.key} className={`ranked-row ${r.onSelect ? 'is-link' : ''}`} role="listitem" tabIndex={0}
+          style={{ '--i': i } as React.CSSProperties}
+          aria-label={`${r.label}: ${r.display}${r.sub ? `, ${r.sub}` : ''}${r.onSelect ? '. Press Enter to open.' : ''}`}
+          onClick={r.onSelect} onKeyDown={r.onSelect ? (e) => { if (e.key === 'Enter') { e.preventDefault(); r.onSelect!() } } : undefined}>
           <div className="ranked-label">
             <span className="cell-strong">{r.label}</span>
             {r.sub && <span className="muted small">{r.sub}</span>}

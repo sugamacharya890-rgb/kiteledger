@@ -457,7 +457,9 @@ function MerchantForm({ m, backend, onClose, onSaved }: { m: Merchant; backend: 
 }
 
 function BranchForm({ branch, onClose, onSaved }: { branch: Branch | null; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ name: branch?.name ?? '', code: branch?.code ?? '', timezone: branch?.timezone ?? 'Asia/Kathmandu', address: branch?.address ?? '', is_active: branch?.is_active ?? true, org: branch?.org ?? 1 })
+  const { me } = useAuth()
+  // A new branch belongs to the business being worked in (never a fixed id); the server checks it against the session.
+  const [f, setF] = useState({ name: branch?.name ?? '', code: branch?.code ?? '', timezone: branch?.timezone ?? 'Asia/Kathmandu', address: branch?.address ?? '', is_active: branch?.is_active ?? true, org: branch?.org ?? me?.active_org_id ?? undefined })
   const [error, setError] = useState<string | null>(null)
   return (
     <Modal title={branch ? `Edit ${branch.code}` : 'New branch'} onClose={onClose}>

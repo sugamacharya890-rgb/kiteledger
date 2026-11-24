@@ -1,8 +1,10 @@
 import { lazy, Suspense, useEffect } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom'
 import { useAuth, wasSignedIn } from './auth'
+import { KiteMark } from './components/auth/KiteMark'
+import { readTheme, themeAttr } from './components/auth/theme'
 import { Layout, NAV } from './components/Layout'
-import { PageSkeleton } from './components/ui'
+import { loginUrl, safeNext } from './lib/next'
 import { PAGES, prefetchPage, prefetchWhenIdle } from './pages/routes'
 
 // Only people who are signed out need the sign-in page, and only the second
@@ -18,41 +20,66 @@ const TabletDisplay = lazy(() => import('./pages/TabletDisplay'))
 /** The sign-in page's outline: shown to people who aren't signed in while the page loads. */
 function LoginSkeleton() {
   return (
-    <div className="login-wrap" aria-busy="true" aria-label="Loading">
-      <main className="login-main">
-        <div className="login-side">
-          <div className="login-card">
+    <div className="kl kl-skeleton" data-theme={themeAttr(readTheme())} aria-busy="true" aria-label="Loading">
+      <div className="kl-stage" />
+      <div className="kl-panel">
+        <div className="kl-stack">
+          <div className="kl-card">
             <span className="skel skel-title" />
-            {Array.from({ length: 4 }, (_, i) => <span key={i} className="skel skel-text" style={{ height: i % 2 ? 36 : 12 }} />)}
+            {Array.from({ length: 4 }, (_, i) => <span key={i} className="skel skel-text" style={{ height: i % 2 ? 44 : 12 }} />)}
           </div>
         </div>
-      </main>
+      </div>
     </div>
   )
 }
 
-/** What the app looks like while the session is checked: sidebar + page outline, not a blank "Loading…". */
-function AppSkeleton() {
+/**
+ * Between sign-in and the first screen (the session check, `auth/me`): the
+ * KiteLedger mark and a short progress line that eases towards full once,
+ * never a spinner. The shell then fades in.
+ */
+function WorkspaceLoading() {
   return (
-    <div className="app-skeleton" aria-busy="true" aria-label="Loading">
-      <aside className="app-skeleton-side">
-        <span className="skel skel-title" />
-        {Array.from({ length: 8 }, (_, i) => <span key={i} className="skel skel-text" style={{ width: `${50 + (i * 17) % 40}%` }} />)}
-      </aside>
-      <main className="app-skeleton-main"><PageSkeleton tiles={4} /></main>
+    <div className="ws-loading" role="status" aria-live="polite">
+      <KiteMark size={40} />
+      <strong>KiteLedger</strong>
+      <span className="ws-loading-text">Loading workspace…</span>
+      <span className="ws-progress" aria-hidden><span /></span>
     </div>
   )
 }
 
 export default function App() {
   const auth = useAuth()
+  const location = useLocation()
+  // Owners aren't asked for an outlet; keep a valid one chosen (the last used, else the first)
+  // so branch pages (till, stock, reports) work at once. Switch any time from the top bar.
+  const needsBranch = !!auth.me && !auth.branch && auth.me.branches.length > 0
+  const firstBranch = auth.me?.branches[0]?.id
+  useEffect(() => {
+    if (needsBranch && firstBranch) void auth.selectBranch(firstBranch)
+  }, [needsBranch, firstBranch, auth])
   // Customer-facing window: no login, it only mirrors the POS in this browser.
   if (window.location.pathname === '/customer-display') return <Suspense fallback={null}><CustomerDisplay /></Suspense>
   // A separate tablet as customer display: no login either, it pairs with a till by code. Typed by hand, so forgiving.
   if (/^\/display\/*$/i.test(window.location.pathname)) return <Suspense fallback={null}><TabletDisplay /></Suspense>
   // While the session is checked, show the outline of where you're about to land.
-  if (auth.loading) return wasSignedIn() ? <AppSkeleton /> : <LoginSkeleton />
-  if (!auth.me) return <Suspense fallback={<LoginSkeleton />}><Login /></Suspense>
+  if (auth.loading) return wasSignedIn() ? <WorkspaceLoading /> : <LoginSkeleton />
+  if (!auth.me) {
+    // Signed out on an app page: the address bar says /login and remembers the page for afterwards.
+    if (location.pathname !== '/login' && location.pathname !== '/signup') {
+      return <Navigate to={loginUrl(location.pathname + location.search)} replace />
+    }
+    return <Suspense fallback={<LoginSkeleton />}><Login /></Suspense>
+  }
+  // Nothing stops anyone after sign-in: the business used last on this device (else the first) is
+  // already chosen (auth.applyMe), owners land on the all-outlets dashboard, and businesses and
+  // outlets are switched from the dashboard and the top bar.
+  // Routes depend on branch permissions (can()), so wait until an outlet is chosen:
+  // otherwise the landing redirect runs a moment before the branch is known and
+  // sends a cashier to a page that needs none (My account) instead of the till.
+  if (needsBranch) return <WorkspaceLoading />
   return <SignedIn />
 }
 
@@ -61,6 +88,9 @@ function SignedIn() {
   // Route guards mirror backend permissions for UX only; the API is the authority.
   const allowed = NAV.filter((n) => n.show(auth))
   const paths = allowed.map((n) => n.to).join(',')
+  // Just signed in on /login or /signup: go to ?next= (a page on this site) or the first page this person can open.
+  const [params] = useSearchParams()
+  const landing = safeNext(params.get('next')) ?? allowed[0]?.to ?? '/'
   // Once the first screen is up, fetch the till's code in idle time for people who sell
   // (the busiest screen, and the one that must open instantly).
   useEffect(() => {
@@ -68,8 +98,10 @@ function SignedIn() {
   }, [paths])
   // Each page is lazy; the Suspense around it lives in Layout, so the sidebar stays put while it loads.
   return (
-    <Suspense fallback={<AppSkeleton />}>
+    <Suspense fallback={<WorkspaceLoading />}>
       <Routes>
+        <Route path="/login" element={<Navigate to={landing} replace />} />
+        <Route path="/signup" element={<Navigate to={landing} replace />} />
         <Route element={<Layout />}>
           {allowed.map((n) => {
             const Page = PAGES[n.to]

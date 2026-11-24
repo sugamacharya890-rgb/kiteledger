@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, NetworkError, api, formatWait } from './api'
+import { ApiError, NetworkError, api, formatWait, setActiveBranch, setActiveOrg } from './api'
 
 vi.stubGlobal('document', { cookie: '' })
 
@@ -75,5 +75,26 @@ describe('formatWait', () => {
   it('shows seconds, then minutes and seconds', () => {
     expect(formatWait(42)).toBe('42 s')
     expect(formatWait(125)).toBe('2 min 05 s')
+  })
+})
+
+describe('api business override', () => {
+  afterEach(() => { vi.unstubAllGlobals(); setActiveBranch(null); setActiveOrg(null) })
+
+  const sent = async (opts: Parameters<typeof api>[1]) => {
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await api('reports/dashboard', opts)
+    return (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].headers as Record<string, string>
+  }
+
+  it('sends the active branch and business by default', async () => {
+    setActiveBranch(4); setActiveOrg(1)
+    expect(await sent({})).toMatchObject({ 'X-Branch-Id': '4', 'X-Org-Id': '1' })
+  })
+
+  it('asks as another business without the active branch (which would decide the business)', async () => {
+    setActiveBranch(4); setActiveOrg(1)
+    expect(await sent({ org: 2 })).toMatchObject({ 'X-Branch-Id': 'none', 'X-Org-Id': '2' })
   })
 })
