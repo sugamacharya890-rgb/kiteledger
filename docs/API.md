@@ -10,6 +10,7 @@ A browsable list is at `GET /api/v1/` (DRF API root) when logged in.
 | Auth | Django **session cookie**. `GET auth/csrf` first, then send the `X-CSRFToken: <csrftoken cookie>` header on every non-GET request. |
 | Branch | Send **`X-Branch-Id: <id>`** on every request; the session's active branch is the fallback. Branch-scoped endpoints return 403 if you have no role at that branch. |
 | Permissions | Written below as `branch:perm` (role at the active branch, or an org role) or `org:perm` (org role only). Role → perms map: `backend/accounts/roles.py`. |
+| Branch writes | Writes that change one branch's data name it in the body as **`branch`** (a form field for the import), never only the header: written below as `target:perm`. The branch must be an active branch of the active business and you need `perm` there (`accounts.permissions.target_branch`). Missing `branch` → 400; another business's, inactive or unknown branch → 400 `{"branch": …}` (they look the same); no permission there → 403. |
 | Money | Integer **paisa** (`*_paisa`). Rs 120.50 = `12050`. Rates are decimal strings (`"13.00"`). Percent discounts are **basis points** (`1000` = 10%). |
 | Dates | ISO-8601 UTC datetimes; BS dates as `"2083.07.08"`; fiscal year `"2083-84"`. |
 | Lists | Cursor pagination `{results, next, previous}` (50 per page; `?page_size=` up to 500). Small reference lists (branches, categories, suppliers, users, tax categories) return a plain array. |
@@ -77,7 +78,7 @@ One backend serves several businesses. `X-Org-Id` (or the session) picks the act
 | `GET products/` | catalog.view | `?q=` (name/SKU/barcode), `?category=`, `?archived=1|all`. Includes `branch_price_paisa`, `on_hand` and `reorder_point` for the active branch. `cost_price_paisa` is hidden from cashiers. |
 | `POST products/`, `PUT/PATCH products/{id}/` | catalog.manage | `{sku, name, category, supplier, unit, cost_price_paisa, sale_price_paisa, tax_inclusive, tax_category, hs_code, excise_rate, input_credit_blocked_pct, barcodes:[{code,type,pack_qty}]}`. `tax_rate` is derived from the category. |
 | `POST products/{id}/archive/`, `…/restore/` | catalog.manage | Soft delete. |
-| `POST products/{id}/branch-price/` | catalog.manage | `{sale_price_paisa \| null}` for the active branch. |
+| `POST products/{id}/branch-price/` | target:catalog.manage | `{branch, sale_price_paisa \| null}`; the reply describes that branch. |
 | `POST products/{id}/image/` | catalog.manage | multipart `image` (JPEG/PNG/WebP, max 8 MB, 40 MP). Re-encoded to WebP at 800 px and a 160 px thumbnail; returns the product with `image_url` and `thumb_url`. |
 | `POST products/{id}/remove-image/` | catalog.manage | Clears the photo; its files are deleted if no other product uses them. |
 | `GET/POST/PUT/PATCH categories/…` | read catalog.view / write catalog.manage | |
@@ -142,16 +143,17 @@ Rules: discounts need a reason. Discounts above `cashier_max_discount_bp` need `
 ## Inventory
 | Method & path | Perm | Notes |
 |---|---|---|
-| `GET inventory/` | branch:inventory.view | `?q=`, `?low=1`, `?out=1` (on hand ≤ 0), `?negative=1`. Each item includes `supplier` (the product's usual supplier id, or null). |
-| `GET inventory/summary/` | branch:inventory.view | `{items, inventory_value_paisa, low_stock, out_of_stock, negative_stock}`, same counts as the dashboards (`reporting.queries.stock_summary`). |
-| `PATCH inventory/{id}/` | branch:inventory.adjust | `{reorder_point, reorder_qty, allow_negative}` |
-| `POST inventory/adjust/` | branch:inventory.adjust | `{product, qty (signed), reason}` |
+| `GET inventory/` | branch:inventory.view | **Every** product of the business at this branch (`inventory.queries.branch_stock`, a LEFT JOIN): never-stocked products have `id: null`, `stocked: false`, `quantity_on_hand: 0`. Archived products show only while they have stock here. `?q=`, `?low=1` (reorder point set, on hand ≤ it, not out), `?out=1` (on hand ≤ 0, never-stocked included), `?not_stocked=1`, `?negative=1`. Each row includes `supplier` (the product's usual supplier id, or null). |
+| `GET inventory/summary/` | branch:inventory.view | `{items, inventory_value_paisa, low_stock, out_of_stock, not_stocked, negative_stock}`: counts of exactly the rows `inventory/` lists with the same filters; the dashboards use the same function (`inventory.queries.stock_counts`). `out_of_stock` includes `not_stocked`. |
+| `PATCH inventory/{id}/` | branch:inventory.adjust | `{reorder_point, reorder_qty, allow_negative}` (a stock row that exists) |
+| `POST inventory/settings/` | target:inventory.adjust | `{branch, product, reorder_point?, reorder_qty?, allow_negative?}`; creates the settings row for a product never stocked there (no stock change). |
+| `POST inventory/adjust/` | target:inventory.adjust | `{branch, product, qty (signed), reason}` |
 | `GET movements/` | branch:inventory.view | `?product=`, `?type=` |
 | `GET transfers/`, `…/{id}/` | branch:inventory.view | Both the sending and receiving branch see them |
-| `POST transfers/` | branch:transfer.manage | `{to_branch, note, lines:[{product, qty_sent}]}` |
+| `POST transfers/` | target:transfer.manage | `{branch (sending), to_branch, note, lines:[{product, qty_sent}]}`; products must be this business's. |
 | `POST transfers/{id}/dispatch/` · `…/cancel/` | transfer.manage (sending branch) | |
 | `POST transfers/{id}/receive/` | transfer.manage (receiving branch) | `{lines:[{id, qty_received, variance_reason}]}` |
-| `GET/POST stocktakes/` | branch:stocktake.manage | create `{category?}` |
+| `GET/POST stocktakes/` | branch:stocktake.manage (list), target:stocktake.manage (create) | create `{branch, category?}` |
 | `GET/POST stocktakes/{id}/lines/` | branch:stocktake.manage | `?q=`; POST `{lines:[{id, counted_qty, reason}]}` |
 | `POST stocktakes/{id}/finish/` | branch:stocktake.manage | Posts variances. A large variance without a reason → 400. |
 
@@ -159,10 +161,11 @@ Rules: discounts need a reason. Discounts above `cashier_max_discount_bp` need `
 | Method & path | Perm | Notes |
 |---|---|---|
 | `GET purchase-orders/` | purchasing.manage or reports.view | `?status=draft,ordered,partial` |
-| `POST purchase-orders/`, `PUT/PATCH …/{id}/` (draft only) | branch:purchasing.manage | `{supplier, expected_at, note, lines:[{product, qty_ordered, unit_cost_paisa}]}` |
+| `POST purchase-orders/` | target:purchasing.manage | `{branch (receiving), supplier, expected_at, note, lines:[{product, qty_ordered, unit_cost_paisa}]}` |
+| `PUT/PATCH purchase-orders/{id}/` (draft only) | branch:purchasing.manage | as above without `branch` (the PO keeps its branch) |
 | `POST purchase-orders/{id}/order/` · `…/cancel/` | purchasing.manage | |
 | `POST purchase-orders/{id}/receive/` | purchasing.manage | `{supplier_invoice_ref, supplier_invoice_date (YYYY-MM-DD), is_import, lines:[{po_line, qty, unit_cost_paisa?}]}` → PO with `receipts[]` (VAT, claimable VAT, BS dates) |
-| `GET/POST purchase-returns/` | branch:purchasing.manage | `{supplier, goods_receipt?, supplier_note_ref, reason, lines:[{product, qty, unit_cost_paisa?}]}` |
+| `GET/POST purchase-returns/` | branch:purchasing.manage (list), target:purchasing.manage (create) | `{branch, supplier, goods_receipt? (of that branch), supplier_note_ref, reason, lines:[{product, qty, unit_cost_paisa?}]}` |
 
 ## Reports
 | Method & path | Perm | Notes |
@@ -195,8 +198,8 @@ Report scope: org users (org `reports.view` or `dashboard.view`) get **all branc
 |---|---|---|
 | `GET audit-log/` | org:audit.view (all) or branch:audit.view | `?action=` prefix, `?user=`, `?branch=`. Rows include `changes` (before/after). |
 | `GET import/template/{products\|opening-stock\|staff}` | auth | CSV template |
-| `POST import/products` | org:catalog.manage | multipart `file`, `dry_run=true\|false` |
-| `POST import/opening-stock` | branch:import.run | multipart `file`, `dry_run` |
+| `POST import/products` | org:catalog.manage | multipart `file`, `dry_run=true\|false`, and `branch` when the file has a `qty` column (opening stock there, target:import.run; once per branch and SKU). Reply adds `opening_stock`, `branch`, and per row `qty` / `opening`. |
+| `POST import/opening-stock` | target:import.run | multipart `file`, `dry_run`, `branch`; reply adds `branch` |
 | `POST import/staff` | org:staff.manage | multipart `file`, `dry_run`. Columns `name, branch` (code)`, position, phone, joined` (AD date)`, salary` (rupees a month). Name + branch updates an existing person. |
 
 ## Staff & pay (`staff/`, business-wide roles only)
