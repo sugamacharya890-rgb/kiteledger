@@ -73,7 +73,7 @@ export default function Import() {
             : 'Writes opening stock at the given cost and sets the weighted average. A SKU already imported for this branch is skipped, so re-uploading never doubles stock.'}
         </p>
         {(kind === 'opening-stock' || (kind === 'products' && stockAt.options.length > 0)) && (
-          <div className="form-grid">
+          <div style={{ maxWidth: 440 }}>
             <BranchPicker choice={{ ...stockAt, set: (id) => { stockAt.set(id); setResult(null) } }}
               label={kind === 'products' ? 'Opening stock (qty column) at' : 'Opening stock at'}
               hint={kind === 'products' ? 'Used only for rows with a qty' : undefined} />
