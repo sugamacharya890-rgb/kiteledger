@@ -7,6 +7,7 @@ import { MIN_PASSWORD, PasswordChecks, PasswordInput } from '../components/auth/
 import { Icon } from '../components/Icon'
 import { Button, ErrorBox, Field } from '../components/ui'
 import { ApiError, api, formatWait } from '../lib/api'
+import { toast } from '../lib/toast'
 import { useOnline } from '../lib/sync'
 
 type Step = 'signin' | 'otp' | 'forgot' | 'reset' | 'signup'
@@ -175,16 +176,20 @@ export default function Login() {
       onChange={(raw) => takeCode(raw, autoSubmit)} onPasteFailed={pasteBlocked} />
   )
   const errorOrLock = lockedFor > 0 ? <LockNotice /> : <ErrorBox error={error} />
-  const noticeBox = notice && <div className="alert alert-good kl-notice" role="status"><Icon name="check" size={16} /><span>{notice}</span></div>
+  // Outcomes ("a new code is on its way", "password changed") are toasts; problems stay in the form.
+  useEffect(() => {
+    if (!notice) return
+    toast.success(notice)
+    setNotice(null)
+  }, [notice])
 
   return (
     <AuthShell stage={step === 'forgot' ? 'reset' : step} below={<TestLoginPanel />}>
       <div key={step} className="kl-step">
         {step === 'signin' && (
           <form onSubmit={signIn}>
-            <StepHead title="Sign in to KiteLedger">by Paperkite</StepHead>
+            <StepHead title="Sign in">Use your username or work email</StepHead>
             {!online && <OfflineNotice />}
-            {noticeBox}
             {errorOrLock}
             <Field label="Username or email">
               <input autoFocus autoComplete="username" autoCapitalize="none" spellCheck={false} value={identifier} onChange={(e) => setIdentifier(e.target.value)} required />
@@ -212,7 +217,6 @@ export default function Login() {
             <StepHead title="Check your email">
               <span id="code-help">We sent a 6-digit code to <strong>{sentTo}</strong>. It's valid for 10 minutes.</span>
             </StepHead>
-            {noticeBox}
             {errorOrLock}
             {codeInput(verifyCode)}
             <Button kind="primary" type="submit" busy={busy} disabled={lockedFor > 0} className="btn-block btn-xl">
@@ -232,7 +236,6 @@ export default function Login() {
             <StepHead title="Activate your account">
               <span id="code-help">Get a code by email, then set your password.</span>
             </StepHead>
-            {noticeBox}
             <ErrorBox error={error} />
             <Field label="Work email">
               <span className="password-input kl-inline-action">
@@ -286,7 +289,6 @@ export default function Login() {
             <StepHead title="Choose a new password">
               <span id="code-help">Enter the code emailed to {email ? <strong>{email}</strong> : 'you'} and a new password</span>
             </StepHead>
-            {noticeBox}
             <ErrorBox error={error} />
             <Field label="Email">
               <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />

@@ -5,139 +5,6 @@
    The operator console copies this file (console: npm run sync-shared). */
 
 /* ======================= LEGACY (being replaced screen by screen) ======================= */
-/* --- KiteLedger sign-in (2026-11-30, macOS pass): a blue wallpaper behind
-   everything, a macOS window on the left, a frosted card on the right. Tokens are
-   scoped to `.kl` (the signed-out screens); inside `.kl` the app's tokens are
-   remapped so Field, Button and alerts follow. Dark only when chosen. --- */
-.kl {
-  --kl-canvas: #dfe8f6;
-  --kl-card: #ffffff;
-  --kl-glass: rgb(255 255 255 / 0.72);
-  --kl-glass-strong: rgb(255 255 255 / 0.86);
-  --kl-line: rgb(0 0 0 / 0.08);
-  --kl-line-strong: rgb(0 0 0 / 0.14);
-  --kl-ink: #1d1d1f;
-  --kl-ink-2: #3a3a3c;
-  --kl-ink-3: #6e6e73;
-  --kl-mark-facet: #0071e3;
-  --kl-shadow: 0 30px 60px -20px rgb(10 30 80 / 0.28), 0 0 0 0.5px rgb(0 0 0 / 0.06);
-  --kl-ease: cubic-bezier(0.25, 0.1, 0.25, 1);
-  /* the wallpaper: soft blue light pools on a pale-to-deep field */
-  --kl-wall:
-    radial-gradient(60% 70% at 12% 18%, #8fc1ff 0%, rgb(143 193 255 / 0) 60%),
-    radial-gradient(55% 60% at 88% 88%, #2d6fe0 0%, rgb(45 111 224 / 0) 62%),
-    radial-gradient(50% 55% at 70% 20%, #c9defb 0%, rgb(201 222 251 / 0) 60%),
-    linear-gradient(150deg, #e6effc 0%, #b9d2f6 45%, #5b8fe6 100%);
-  --kl-blob-a: #4d9bff;
-  --kl-blob-b: #9ec8ff;
-  color-scheme: light;
-  --bg: var(--kl-canvas);
-  --surface-1: var(--kl-card);
-  --surface-2: #f5f5f7;
-  --surface-3: #ececf0;
-  --border: var(--kl-line);
-  --border-strong: var(--kl-line-strong);
-  --text-primary: var(--kl-ink);
-  --text-secondary: var(--kl-ink-2);
-  --text-muted: var(--kl-ink-3);
-  --accent: #0071e3;
-  --accent-hover: #0077ed;
-  --accent-ink: #ffffff;
-  --accent-soft: rgb(0 113 227 / 0.09);
-  --accent-ring: rgb(0 113 227 / 0.28);
-  --good: #1d7f3a;
-  --good-bg: #eef8f1;
-  --warn: #a14a00;
-  --warn-bg: #fff6ea;
-  --bad: #c9001a;
-  --bad-bg: #fff0f1;
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  min-height: 100%;
-  display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(460px, 1fr);
-  background: var(--kl-wall);
-  background-color: var(--kl-canvas);
-  color: var(--kl-ink);
-}
-.kl[data-theme="dark"] {
-  --kl-canvas: #050b1a;
-  --kl-card: #1c1c1e;
-  --kl-glass: rgb(28 28 30 / 0.66);
-  --kl-glass-strong: rgb(28 28 30 / 0.84);
-  --kl-line: rgb(255 255 255 / 0.10);
-  --kl-line-strong: rgb(255 255 255 / 0.18);
-  --kl-ink: #f5f5f7;
-  --kl-ink-2: #d2d2d7;
-  --kl-ink-3: #98989d;
-  --kl-mark-facet: #2997ff;
-  --kl-shadow: 0 30px 60px -20px rgb(0 0 0 / 0.7), 0 0 0 0.5px rgb(255 255 255 / 0.08);
-  --kl-wall:
-    radial-gradient(60% 70% at 12% 18%, #12408f 0%, rgb(18 64 143 / 0) 60%),
-    radial-gradient(55% 60% at 88% 88%, #0a2c74 0%, rgb(10 44 116 / 0) 62%),
-    linear-gradient(150deg, #071530 0%, #04091a 100%);
-  --kl-blob-a: #1d5fd6;
-  --kl-blob-b: #0d3a8c;
-  color-scheme: dark;
-  --surface-2: #2c2c2e;
-  --surface-3: #3a3a3c;
-  --accent: #0a84ff;
-  --accent-hover: #409cff;
-  --accent-ink: #ffffff;
-  --accent-soft: rgb(10 132 255 / 0.14);
-  --accent-ring: rgb(10 132 255 / 0.36);
-  --good: #30d158;
-  --good-bg: rgb(48 209 88 / 0.12);
-  --warn: #ff9f0a;
-  --warn-bg: rgb(255 159 10 / 0.12);
-  --bad: #ff453a;
-  --bad-bg: rgb(255 69 58 / 0.12);
-}
-.kl[data-theme="dark"] .link { color: #409cff; }
-/* Two slow light pools drift across the wallpaper (transform only; paused by the
-   footer switch and by reduced motion). */
-.kl::before, .kl::after {
-  content: ""; position: absolute; z-index: -1; border-radius: 50%; pointer-events: none; filter: blur(60px); opacity: 0.55;
-}
-.kl::before { width: 52vmax; height: 52vmax; left: -12vmax; top: -18vmax; background: var(--kl-blob-a); animation: kl-drift-a 26s ease-in-out infinite alternate; }
-.kl::after { width: 44vmax; height: 44vmax; right: -14vmax; bottom: -20vmax; background: var(--kl-blob-b); animation: kl-drift-b 32s ease-in-out infinite alternate; }
-@keyframes kl-drift-a { from { transform: translate(0, 0) scale(1); } to { transform: translate(18vmax, 14vmax) scale(1.15); } }
-@keyframes kl-drift-b { from { transform: translate(0, 0) scale(1.1); } to { transform: translate(-16vmax, -10vmax) scale(0.95); } }
-.kl[data-motion="paused"]::before, .kl[data-motion="paused"]::after { animation-play-state: paused; }
-@media (prefers-reduced-motion: reduce) { .kl::before, .kl::after { animation: none; } }
-
-.kl-stage { position: relative; min-width: 0; color: #fff; }
-.kl-panel { display: flex; flex-direction: column; min-width: 0; min-height: 100vh; padding: 24px 40px 16px; }
-/* margin:auto centres the column but never pushes it above the top edge (no clipping on short screens) */
-.kl-stack { margin: auto; width: 100%; max-width: 400px; display: flex; flex-direction: column; align-items: center; gap: 14px; }
-.kl-card {
-  width: 100%; padding: 32px 32px 26px; border-radius: 22px;
-  background: var(--kl-glass); border: 1px solid rgb(255 255 255 / 0.5); box-shadow: var(--kl-shadow);
-  -webkit-backdrop-filter: blur(40px) saturate(180%); backdrop-filter: blur(40px) saturate(180%);
-}
-.kl[data-theme="dark"] .kl-card { border-color: rgb(255 255 255 / 0.08); }
-@media (max-width: 960px) {
-  .kl { grid-template-columns: minmax(0, 1fr); }
-  .kl-stage { display: none; }
-  .kl-panel { padding: 16px; }
-  .kl-stack { max-width: 420px; }
-}
-@media (prefers-reduced-transparency: reduce) {
-  .kl-card { background: var(--kl-card); -webkit-backdrop-filter: none; backdrop-filter: none; }
-}
-@media (max-width: 480px) {
-  .kl-panel { padding: 12px; }
-  .kl-card { padding: 26px 20px 20px; border-radius: 18px; }
-}
-/* Shared with the operator console's copy of this file: keep these generic. */
-.password-input { position: relative; display: flex; }
-.password-input input { flex: 1; padding-right: 64px; }
-.password-input .link { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-size: 13px; }
-.caps-hint { color: var(--warn); }
-.code-input { font-family: var(--mono); font-size: 28px; letter-spacing: 0.3em; text-align: center; padding: 12px; width: 100%; min-width: 0; }
-
-
 /* --- tiles & charts --- */
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 16px; margin-bottom: 16px; }
 .tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 16px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -1426,7 +1293,7 @@ input.switch:checked::after { transform: translateX(16px); }
   display: inline-flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--fill); border: 0; margin: 0 0 16px;
   max-width: 100%; overflow-x: auto; scrollbar-width: none; vertical-align: middle;
 }
-.chips, .seg[role="radiogroup"] { margin: 0; }
+.chips, .seg[role="radiogroup"], .segmented { margin: 0; }
 .tabs::-webkit-scrollbar, .chips::-webkit-scrollbar { display: none; }
 .tab, .chip, .seg[role="radiogroup"] button, .segmented button {
   font: inherit; font-size: 13px; font-weight: 500; color: var(--text-secondary); background: transparent; border: 0; border-radius: 7px;
@@ -1827,6 +1694,21 @@ button.tb-flag { cursor: pointer; }
   .search { width: 100%; }
   .grid-2 { grid-template-columns: 1fr; }
 }
+/* signed-out screens: base layout here (the loading outline uses it); details in components/auth/auth.css */
+.kl {
+  min-height: 100%; display: flex; align-items: center; justify-content: center; padding: 48px 16px 32px;
+  background:
+    radial-gradient(80% 60% at 50% -10%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 70%),
+    radial-gradient(60% 50% at 50% 110%, color-mix(in srgb, var(--accent) 5%, transparent), transparent 70%),
+    var(--bg);
+}
+.kl-center { width: 100%; max-width: 400px; display: flex; flex-direction: column; align-items: center; gap: 16px; margin: auto; }
+.kl-card { width: 100%; border-radius: 18px; background: var(--surface-1); box-shadow: var(--shadow-lg); overflow: hidden; }
+html[data-theme="dark"] .kl-card { background: var(--surface-2); }
+.kl-card-inner { padding: 28px 28px 24px; }
+.kl-skeleton .kl-card-inner { display: flex; flex-direction: column; gap: 12px; }
+.kl-skeleton .kl-icon-skel { width: 72px; height: 72px; border-radius: 17px; }
+@media (max-width: 480px) { .kl { padding: 32px 12px 24px; align-items: flex-start; } .kl-card-inner { padding: 24px 20px 20px; } }
 /* between sign-in and the first screen */
 .ws-loading { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; background: var(--bg); animation: fade-in var(--t-slow) var(--ease) both; }
 .ws-loading strong { font-size: 17px; font-weight: 600; letter-spacing: -0.015em; margin-top: 8px; }

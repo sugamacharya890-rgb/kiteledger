@@ -2,7 +2,6 @@ import { lazy, Suspense, useEffect } from 'react'
 import { Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom'
 import { useAuth, wasSignedIn } from './auth'
 import { KiteMark } from './components/auth/KiteMark'
-import { readTheme, themeAttr } from './components/auth/theme'
 import { Layout, NAV } from './components/Layout'
 import { loginUrl, safeNext } from './lib/next'
 import { PAGES, prefetchPage, prefetchWhenIdle } from './pages/routes'
@@ -17,16 +16,18 @@ prefetchPage(`/${window.location.pathname.split('/')[1] ?? ''}`)
 const CustomerDisplay = lazy(() => import('./pages/CustomerDisplay'))
 const TabletDisplay = lazy(() => import('./pages/TabletDisplay'))
 
-/** The sign-in page's outline: shown to people who aren't signed in while the page loads. */
+/** The sign-in page's outline, shaped like it (icon, name, card), while its code loads. */
 function LoginSkeleton() {
   return (
-    <div className="kl kl-skeleton" data-theme={themeAttr(readTheme())} aria-busy="true" aria-label="Loading">
-      <div className="kl-stage" />
-      <div className="kl-panel">
-        <div className="kl-stack">
-          <div className="kl-card">
-            <span className="skel skel-title" />
-            {Array.from({ length: 4 }, (_, i) => <span key={i} className="skel skel-text" style={{ height: i % 2 ? 44 : 12 }} />)}
+    <div className="kl kl-skeleton" aria-busy="true" aria-label="Loading">
+      <div className="kl-center">
+        <span className="skel kl-icon-skel" />
+        <span className="skel skel-text" style={{ width: 160, height: 20 }} />
+        <div className="kl-card">
+          <div className="kl-card-inner">
+            <span className="skel skel-text" style={{ width: 120, height: 18, alignSelf: 'center' }} />
+            {[0, 1].map((i) => <span key={i} className="skel" style={{ height: 40, borderRadius: 9 }} />)}
+            <span className="skel" style={{ height: 44, borderRadius: 11, marginTop: 8 }} />
           </div>
         </div>
       </div>
