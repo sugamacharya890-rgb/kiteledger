@@ -54,7 +54,8 @@ class POSerializer(serializers.ModelSerializer):
         return sum(l.qty_ordered * l.unit_cost_paisa for l in po.lines.all())
 
     def _org_id(self):
-        return self.context["request"].branch.org_id
+        request = self.context["request"]
+        return (getattr(request, "target_branch", None) or request.branch).org_id
 
     def validate_supplier(self, supplier):
         if supplier is not None and supplier.org_id != self._org_id():
@@ -99,6 +100,7 @@ class PurchaseOrderViewSet(BranchScopedMixin, mixins.CreateModelMixin, mixins.Up
     queryset = PurchaseOrder.objects.select_related("supplier").prefetch_related("lines__product", "receipts")
     default_perms = ("purchasing.manage",)
     action_perms = {"list": ("reports.view",), "retrieve": ("reports.view",)}
+    target_perms = {"create": "purchasing.manage"}  # the receiving branch is named in the body
     http_method_names = ["get", "post", "put", "patch"]
 
     def get_permissions(self):
@@ -113,8 +115,9 @@ class PurchaseOrderViewSet(BranchScopedMixin, mixins.CreateModelMixin, mixins.Up
         return qs
 
     def perform_create(self, serializer):
-        po = serializer.save(branch=self.request.branch, created_by=self.request.user)
-        log_action(self.request.user, "po.created", po, self.request.branch, self.request)
+        branch = self.request.target_branch
+        po = serializer.save(branch=branch, created_by=self.request.user)
+        log_action(self.request.user, "po.created", po, branch, self.request)
 
     def _detail(self, po):
         return Response(POSerializer(self.get_queryset().get(pk=po.pk)).data)
@@ -162,21 +165,24 @@ class PurchaseReturnViewSet(BranchScopedMixin, mixins.CreateModelMixin, mixins.L
     serializer_class = PurchaseReturnSerializer
     queryset = PurchaseReturn.objects.select_related("supplier").prefetch_related("lines__product")
     default_perms = ("purchasing.manage",)
+    target_perms = {"create": "purchasing.manage"}  # the branch the goods leave is named in the body
 
     def create(self, request):
         from catalog.models import Supplier
 
-        supplier = Supplier.objects.filter(pk=request.data.get("supplier"), org_id=request.branch.org_id).first()
+        branch = request.target_branch
+        supplier = Supplier.objects.filter(pk=to_int(request.data.get("supplier"), "supplier", min_value=1),
+                                           org_id=branch.org_id).first()
         if supplier is None:
             raise serializers.ValidationError({"supplier": "Unknown supplier"})
         gr = None
         if request.data.get("goods_receipt"):
             gr = GoodsReceipt.objects.filter(pk=to_int(request.data["goods_receipt"], "goods_receipt"),
-                                             po__branch=request.branch).first()
+                                             po__branch=branch).first()
             if gr is None:
                 raise serializers.ValidationError({"goods_receipt": "Unknown goods receipt"})
         pr = services.create_purchase_return(
-            branch=request.branch, supplier=supplier, by=request.user, goods_receipt=gr,
+            branch=branch, supplier=supplier, by=request.user, goods_receipt=gr,
             lines=[(to_int(l.get("product"), "product"), to_int(l.get("qty"), "qty", min_value=1, max_value=MAX_QTY),
                     to_int(l.get("unit_cost_paisa"), "unit_cost_paisa", None, min_value=0, max_value=MAX_PAISA))
                    for l in lines_of(request)],

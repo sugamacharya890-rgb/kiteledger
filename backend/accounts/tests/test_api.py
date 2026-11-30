@@ -114,7 +114,7 @@ class RbacTests(TestCase):
 
     def test_cashier_cannot_adjust_stock_or_view_dashboard(self):
         c = self.w.client(self.w.cashier_a, self.w.a)
-        r = c.post("/api/v1/inventory/adjust/", {"product": self.w.p1.id, "qty": 5, "reason": "x"}, format="json")
+        r = c.post("/api/v1/inventory/adjust/", {"branch": self.w.a.id, "product": self.w.p1.id, "qty": 5, "reason": "x"}, format="json")
         self.assertEqual(r.status_code, 403)
         self.assertEqual(c.get("/api/v1/reports/dashboard").status_code, 403)
         self.assertEqual(c.get("/api/v1/users/").status_code, 403)
@@ -136,7 +136,7 @@ class RbacTests(TestCase):
 
     def test_clerk_can_adjust_but_not_sell(self):
         c = self.w.client(self.w.clerk_a, self.w.a)
-        r = c.post("/api/v1/inventory/adjust/", {"product": self.w.p1.id, "qty": 5, "reason": "found"}, format="json")
+        r = c.post("/api/v1/inventory/adjust/", {"branch": self.w.a.id, "product": self.w.p1.id, "qty": 5, "reason": "found"}, format="json")
         self.assertEqual(r.status_code, 200)
         r = c.post("/api/v1/pos/checkout", {"register_id": self.w.reg_a.id, "idempotency_key": "k",
                                             "tendered_paisa": 1, "lines": [{"product_id": self.w.p1.id, "qty": 1}]},

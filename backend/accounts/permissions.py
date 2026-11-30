@@ -42,14 +42,64 @@ def HasOrgPerm(*perms):
     return _HasOrgPerm
 
 
+def target_branch(request, perm, field="branch"):
+    """The branch a write is for, named in the request body (or form) as
+    ``branch``, never taken from the X-Branch-Id header. It must be an active
+    branch of the active business (``request.org``) and the user must hold
+    ``perm`` there. Sets and returns ``request.target_branch``.
+
+    Missing: 400 "Choose the branch". Another business's branch, an inactive one
+    or a made-up id: 400 "Unknown branch" (all look the same, so an id from
+    another business reveals nothing). No permission there: 403."""
+    from rest_framework.exceptions import ValidationError
+
+    from ims.api import to_int
+    from tenancy.models import Branch
+
+    raw = request.data.get(field)
+    if raw in (None, ""):
+        raise ValidationError({field: "Choose the branch this is for."})
+    branch_id = to_int(raw, field, min_value=1)
+    org = getattr(request, "org", None)
+    branch = Branch.objects.filter(pk=branch_id, org=org, is_active=True).first() if org is not None else None
+    if branch is None:
+        raise ValidationError({field: "Unknown branch: it may be inactive or belong to another business."})
+    if not request.user.has_branch_perm(perm, branch):
+        raise PermissionDenied(f"Your role at {branch.name} doesn't allow this. Ask a manager or administrator if you need it.")
+    request.target_branch = branch
+    return branch
+
+
+def HasTargetBranchPerm(perm, field="branch"):
+    """DRF permission for writes to a branch named in the body (``target_branch``):
+    the header plays no part. The view reads ``request.target_branch``."""
+
+    class _HasTargetBranchPerm(BasePermission):
+        def has_permission(self, request, view):
+            if not (request.user and request.user.is_authenticated):
+                return False
+            target_branch(request, perm, field)
+            return True
+
+    _HasTargetBranchPerm.__name__ = f"HasTargetBranchPerm({perm})"
+    return _HasTargetBranchPerm
+
+
 class PerActionPermissionMixin:
     """ViewSet mixin: ``action_perms = {"list": ("inventory.view",), ...}`` with a
-    ``default_perms`` fallback. Keeps permission rules next to the viewset."""
+    ``default_perms`` fallback. Keeps permission rules next to the viewset.
+
+    ``target_perms = {"create": "transfer.manage"}``: those actions write to the
+    branch named in the body (``target_branch``), checked there instead of at
+    the header's branch."""
 
     action_perms = {}
     default_perms = ()
+    target_perms = {}
 
     def get_permissions(self):
+        if self.action in self.target_perms:
+            return [HasTargetBranchPerm(self.target_perms[self.action])()]
         perms = self.action_perms.get(self.action, self.default_perms)
         return [HasBranchPerm(*perms)()]
 

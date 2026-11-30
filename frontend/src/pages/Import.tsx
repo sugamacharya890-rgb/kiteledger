@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useAuth } from '../auth'
+import { BranchPicker, useBranchChoice } from '../components/BranchPicker'
 import { Button, ErrorBox, PageHead, Tabs, Guide } from '../components/ui'
 import { api } from '../lib/api'
 import { npr } from '../lib/money'
@@ -10,13 +11,17 @@ interface Result {
   rows: Record<string, string | number | boolean>[]
   errors: { row: number; error: string }[]
   creates?: number; updates?: number; imports?: number; skips?: number
+  /** Opening stock: the branch the server booked it to. */
+  branch?: { id: number; code: string; name: string }
 }
 
 export default function Import() {
-  const { canOrg, can, branch } = useAuth()
+  const { canOrg } = useAuth()
+  // Opening stock goes to a branch chosen on screen, never just the one in the header.
+  const stockAt = useBranchChoice('import.run')
   const kinds: ['products' | 'opening-stock' | 'staff', string][] = []
   if (canOrg('catalog.manage')) kinds.push(['products', 'Products'])
-  if (can('import.run')) kinds.push(['opening-stock', `Opening stock (${branch?.code})`])
+  if (stockAt.options.length) kinds.push(['opening-stock', 'Opening stock'])
   if (canOrg('staff.manage')) kinds.push(['staff', 'Staff list'])
   const [kind, setKind] = useState(kinds[0]?.[0] ?? 'products')
   const [file, setFile] = useState<File | null>(null)
@@ -31,8 +36,13 @@ export default function Import() {
     const form = new FormData()
     form.append('file', file)
     form.append('dry_run', String(dryRun))
+    const at = kind === 'opening-stock' ? stockAt.value : null
+    if (kind === 'opening-stock') {
+      if (!at) return setBusy(false)
+      form.append('branch', String(at))
+    }
     try {
-      setResult(await api<Result>(`import/${kind}`, { form }))
+      setResult(await api<Result>(`import/${kind}`, at ? { form, branch: at } : { form }))
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -61,6 +71,11 @@ export default function Import() {
             ? 'Upserts on SKU — re-importing the same file updates rather than duplicates. Prices are in rupees (e.g. 120.50).'
             : 'Writes opening stock at the given cost and sets the weighted average. A SKU already imported for this branch is skipped, so re-uploading never doubles stock.'}
         </p>
+        {kind === 'opening-stock' && (
+          <div className="form-grid">
+            <BranchPicker choice={{ ...stockAt, set: (id) => { stockAt.set(id); setResult(null) } }} label="Opening stock at" />
+          </div>
+        )}
         <div className="inline-form">
           <input type="file" accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setResult(null) }} />
           <Button busy={busy} disabled={!file} onClick={() => void run(true)}>Preview (dry run)</Button>
@@ -72,7 +87,7 @@ export default function Import() {
           <>
             <div className={`alert ${result.ok ? (result.dry_run ? 'alert-info' : 'alert-good') : 'alert-error'}`}>
               {result.ok
-                ? `${result.dry_run ? 'Preview' : 'Imported'}: ${kind !== 'opening-stock' ? `${result.creates} new, ${result.updates} updated` : `${result.imports} to import, ${result.skips} skipped`}`
+                ? `${result.dry_run ? 'Preview' : 'Imported'}: ${kind !== 'opening-stock' ? `${result.creates} new, ${result.updates} updated` : `${result.imports} ${result.dry_run ? 'to import' : 'imported'} at ${result.branch?.name ?? 'the branch'}, ${result.skips} skipped`}`
                 : `${result.errors.length} row(s) have errors — fix them and preview again. Nothing was written.`}
             </div>
             {result.errors.length > 0 && (

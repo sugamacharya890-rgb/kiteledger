@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useAuth } from '../auth'
+import { BranchPicker, useBranchChoice } from '../components/BranchPicker'
 import { Button, ErrorBox, Field, fmtDate, Guide, LoadMore, Modal, PageHead, SkeletonRows, Status, useLoad, usePaged } from '../components/ui'
 import { parseWhole, wholeProblem } from '../lib/money'
 import { api, qs } from '../lib/api'
@@ -53,6 +54,8 @@ export default function Stocktakes() {
 }
 
 function StartModal({ onClose, onStarted }: { onClose: () => void; onStarted: (s: Stocktake) => void }) {
+  const { branch, selectBranch } = useAuth()
+  const where = useBranchChoice('stocktake.manage')
   const cats = useLoad(() => api<{ id: number; name: string }[]>('categories/'), [])
   const [category, setCategory] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -60,6 +63,7 @@ function StartModal({ onClose, onStarted }: { onClose: () => void; onStarted: (s
     <Modal title="Start stocktake" onClose={onClose}>
       <ErrorBox error={error} />
       <p className="muted">System quantities are snapshotted now. Variances are measured against that snapshot.</p>
+      <BranchPicker choice={where} label="Branch to count" />
       <Field label="Scope">
         <select value={category} onChange={(e) => setCategory(e.target.value)}>
           <option value="">Full branch</option>
@@ -68,10 +72,13 @@ function StartModal({ onClose, onStarted }: { onClose: () => void; onStarted: (s
       </Field>
       <div className="modal-foot">
         <Button onClick={onClose}>Cancel</Button>
-        <Button kind="primary" onClick={async () => {
+        <Button kind="primary" disabled={!where.value} why="No branch where you can run a stocktake" onClick={async () => {
           setError(null)
           try {
-            onStarted(await api<Stocktake>('stocktakes/', { body: { category: category || null } }))
+            const st = await api<Stocktake>('stocktakes/', { branch: where.value!, body: { branch: where.value, category: category || null } })
+            // Counting happens at that branch: work there, so the list and the count screen show it.
+            if (where.value !== branch?.id) await selectBranch(where.value!)
+            onStarted(st)
           } catch (e) {
             setError((e as Error).message)
           }

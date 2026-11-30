@@ -74,6 +74,8 @@ class InventoryItemViewSet(BranchScopedMixin, mixins.ListModelMixin, mixins.Retr
     queryset = InventoryItem.objects.select_related("product", "product__category")
     action_perms = {"list": ("inventory.view",), "retrieve": ("inventory.view",), "summary": ("inventory.view",)}
     default_perms = ("inventory.adjust",)
+    # Writes name their branch in the body (accounts.permissions.target_branch).
+    target_perms = {"adjust": "inventory.adjust", "stock_settings": "inventory.adjust"}
     http_method_names = ["get", "patch", "post"]
 
     def list(self, request):
@@ -103,10 +105,11 @@ class InventoryItemViewSet(BranchScopedMixin, mixins.ListModelMixin, mixins.Retr
         from catalog.models import Product
 
         product_id = to_int(request.data.get("product"), "product", min_value=1)
-        if not Product.objects.filter(pk=product_id, org_id=request.branch.org_id).exists():
+        branch = request.target_branch
+        if not Product.objects.filter(pk=product_id, org_id=branch.org_id).exists():
             raise serializers.ValidationError({"product": "Unknown product"})
         item, _ = InventoryItem.objects.get_or_create(
-            branch=request.branch, product_id=product_id,
+            branch=branch, product_id=product_id,
             defaults={"weighted_avg_cost_paisa": Product.objects.get(pk=product_id).cost_price_paisa})
         ser = InventoryItemSerializer(item, data={k: request.data[k] for k in ("reorder_point", "reorder_qty",
                                                                                 "allow_negative") if k in request.data},
@@ -125,9 +128,10 @@ class InventoryItemViewSet(BranchScopedMixin, mixins.ListModelMixin, mixins.Retr
         product_id = to_int(request.data.get("product"), "product", min_value=1)
         delta = to_int(request.data.get("qty"), "qty", min_value=-MAX_QTY, max_value=MAX_QTY)
         reason = request.data.get("reason", "")
+        branch = request.target_branch
         with transaction.atomic():
-            item = services.adjust_stock(request.branch, product_id, delta, request.user, reason)
-        log_action(request.user, "inventory.adjusted", item, request.branch, request, qty=delta, reason=reason)
+            item = services.adjust_stock(branch, product_id, delta, request.user, reason)
+        log_action(request.user, "inventory.adjusted", item, branch, request, qty=delta, reason=reason)
         return Response(InventoryItemSerializer(InventoryItem.objects.get(pk=item.pk)).data)
 
 
@@ -170,11 +174,12 @@ class TransferSerializer(serializers.ModelSerializer):
         read_only_fields = ["from_branch", "status", "dispatched_at", "received_at"]
 
     def validate_to_branch(self, branch):
-        if branch == self.context["request"].branch:
+        from_branch = self.context["request"].target_branch
+        if branch == from_branch:
             raise serializers.ValidationError("Cannot transfer to the same branch")
         if not branch.is_active:
             raise serializers.ValidationError("Destination branch is inactive")
-        if branch.org_id != self.context["request"].branch.org_id:
+        if branch.org_id != from_branch.org_id:
             # Moving stock to another business is a sale between businesses, not a transfer.
             raise serializers.ValidationError("Transfers stay within one business")
         return branch
@@ -201,14 +206,16 @@ class TransferViewSet(PerActionPermissionMixin, mixins.CreateModelMixin, mixins.
     serializer_class = TransferSerializer
     default_perms = ("transfer.manage",)
     action_perms = {"list": ("inventory.view",), "retrieve": ("inventory.view",)}
+    target_perms = {"create": "transfer.manage"}  # the sending branch is named in the body
 
     def get_queryset(self):
         return (StockTransfer.objects.visible_to(self.request.branch)
                 .select_related("from_branch", "to_branch", "by").prefetch_related("lines__product"))
 
     def perform_create(self, serializer):
-        transfer = serializer.save(from_branch=self.request.branch, by=self.request.user)
-        log_action(self.request.user, "transfer.created", transfer, self.request.branch, self.request)
+        branch = self.request.target_branch
+        transfer = serializer.save(from_branch=branch, by=self.request.user)
+        log_action(self.request.user, "transfer.created", transfer, branch, self.request)
 
     def _locked(self, side):
         transfer = self.get_object()
@@ -275,16 +282,18 @@ class StocktakeViewSet(BranchScopedMixin, mixins.ListModelMixin, mixins.Retrieve
     serializer_class = StocktakeSerializer
     queryset = Stocktake.objects.select_related("by")
     default_perms = ("stocktake.manage",)
+    target_perms = {"create": "stocktake.manage"}  # the branch to count is named in the body
 
     def create(self, request):
+        branch = request.target_branch
         category = None
         if cid := request.data.get("category"):
-            category = Category.objects.filter(pk=cid, org_id=request.branch.org_id).first()
+            category = Category.objects.filter(pk=to_int(cid, "category", min_value=1), org_id=branch.org_id).first()
             if category is None:
                 raise serializers.ValidationError({"category": "Unknown category"})
         with transaction.atomic():
-            st = services.start_stocktake(request.branch, request.user, category)
-        log_action(request.user, "stocktake.started", st, request.branch, request, scope=st.scope)
+            st = services.start_stocktake(branch, request.user, category)
+        log_action(request.user, "stocktake.started", st, branch, request, scope=st.scope)
         return Response(StocktakeSerializer(st).data, status=201)
 
     @action(detail=True, methods=["get", "post"])

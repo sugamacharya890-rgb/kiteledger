@@ -1,12 +1,11 @@
 from django.http import HttpResponse, Http404
 from rest_framework import serializers, viewsets
-from rest_framework.exceptions import PermissionDenied
 from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.permissions import HasBranchPerm, HasOrgPerm, can
+from accounts.permissions import HasBranchPerm, HasOrgPerm, HasTargetBranchPerm, can
 
 from . import imports
 from .models import AuditLog, log_action
@@ -85,15 +84,18 @@ class ProductImportView(APIView):
 
 
 class OpeningStockImportView(APIView):
+    """Opening stock for the branch named in the form's ``branch`` field (never
+    the header's): the person chose it on screen and needs import.run there."""
+
     parser_classes = [MultiPartParser]
-    permission_classes = [HasBranchPerm("import.run")]
+    permission_classes = [HasTargetBranchPerm("import.run")]
 
     def post(self, request):
-        if request.branch is None:
-            raise PermissionDenied("Select a branch")
+        branch = request.target_branch
         data, dry_run = _upload(request)
-        result = imports.import_opening_stock(request.branch, data, request.user, dry_run=dry_run)
+        result = imports.import_opening_stock(branch, data, request.user, dry_run=dry_run)
+        result["branch"] = {"id": branch.id, "code": branch.code, "name": branch.name}
         if not dry_run and result["ok"]:
-            log_action(request.user, "import.opening_stock", branch=request.branch, request=request,
+            log_action(request.user, "import.opening_stock", branch=branch, request=request,
                        imports=result["imports"], skips=result["skips"])
         return Response(result)

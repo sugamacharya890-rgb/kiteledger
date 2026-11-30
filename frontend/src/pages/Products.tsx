@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useAuth } from '../auth'
+import { BranchPicker, useBranchChoice } from '../components/BranchPicker'
 import { Icon } from '../components/Icon'
 import { Availability, ProductDetail } from '../components/ProductDetail'
 import { ProductThumb } from '../components/ProductThumb'
@@ -71,7 +72,7 @@ export default function Products() {
         <ul>
           {manage ? (
             <>
-              <li><strong>Add product</strong>: name, sale price and VAT are enough to start. For a new product you can enter its <strong>opening stock</strong> for this branch in the same form.</li>
+              <li><strong>Add product</strong>: name, sale price and VAT are enough to start. For a new product you can enter its <strong>opening stock</strong> at a branch you choose, in the same form.</li>
               <li>One catalog for the whole business. A branch can charge a different price: open the product → <strong>Branch price</strong>.</li>
               <li>Stock counts live in <strong>Inventory</strong>, not here. Many products at once: <strong>Import</strong>.</li>
             </>
@@ -221,7 +222,7 @@ function BarcodePreview({ code }: { code: string }) {
 }
 
 function ProductForm({ product, onClose, onSaved }: { product: Product | null; onClose: () => void; onSaved: (next: AfterSave, saved: Product) => void }) {
-  const { branch, can, canOrg } = useAuth()
+  const { can, canOrg } = useAuth()
   const cats = useLoad(() => api<Named[]>('categories/'), [])
   const taxCats = useLoad(() => api<{ id: number; code: string; name: string; current_vat_rate: string | null }[]>('compliance/tax-categories/'), [])
   const sups = useLoad(() => api<Named[]>('suppliers/'), [])
@@ -259,7 +260,9 @@ function ProductForm({ product, onClose, onSaved }: { product: Product | null; o
   useScannerInput(addCode, !camera, true)
   const set = (k: keyof typeof f, v: string | boolean) => setF((cur) => ({ ...cur, [k]: v }))
   const isNew = !product
-  const canStock = isNew && !!branch && can('inventory.adjust')
+  // Opening stock goes to a branch picked here (the server checks inventory.adjust there).
+  const stockAt = useBranchChoice('inventory.adjust')
+  const canStock = isNew && stockAt.options.length > 0
   const hasMoreTax = !!(product?.hs_code || Number(product?.excise_rate) || product?.input_credit_blocked_pct)
 
   // New products start on standard VAT (13%), the usual case.
@@ -329,7 +332,7 @@ function ProductForm({ product, onClose, onSaved }: { product: Product | null; o
       }
       // Opening stock: a logged stock movement at this branch, valued at the default cost.
       if (canStock && opening > 0 && !stockDone) {
-        await api('inventory/adjust/', { body: { product: saved.id, qty: opening, reason: 'Opening stock' } })
+        await api('inventory/adjust/', { branch: stockAt.value!, body: { branch: stockAt.value, product: saved.id, qty: opening, reason: 'Opening stock' } })
         setStockDone(true)
       }
       onSaved(next, saved)
@@ -398,7 +401,8 @@ function ProductForm({ product, onClose, onSaved }: { product: Product | null; o
         <>
           <h3 className="form-section">Opening stock</h3>
           <div className="form-grid">
-            <Field label={`Quantity at ${branch!.name}`} hint="Logged as a stock movement. Later stock comes in through Purchasing">
+            <BranchPicker choice={stockAt} label="At branch" />
+            <Field label={`Quantity at ${stockAt.chosen?.code ?? ''}`} hint="Logged as a stock movement. Later stock comes in through Purchasing">
               <input inputMode="numeric" placeholder="0" value={f.opening} onChange={(e) => set('opening', normalizeNumber(e.target.value).replace(/\D/g, ''))} />
             </Field>
           </div>
@@ -477,27 +481,34 @@ function ProductForm({ product, onClose, onSaved }: { product: Product | null; o
 }
 
 function BranchPriceForm({ product, onClose, onSaved }: { product: Product; onClose: () => void; onSaved: () => void }) {
-  const { branch } = useAuth()
-  const [raw, setRaw] = useState(product.branch_price_paisa != null ? toRupeesInput(product.branch_price_paisa) : '')
+  const where = useBranchChoice('catalog.manage')
+  // The override already set at the chosen branch (the list shows the one where you're working).
+  const current = useLoad(() => (where.value ? api<Product>(`products/${product.id}/`, { branch: where.value }) : Promise.resolve(null)), [product.id, where.value])
+  const [typed, setTyped] = useState<{ branch: number | null; raw: string } | null>(null)
+  const loaded = current.data?.branch_price_paisa
+  const raw = typed?.branch === where.value ? typed.raw : loaded != null ? toRupeesInput(loaded) : ''
+  const setRaw = (v: string) => setTyped({ branch: where.value, raw: v })
   const [error, setError] = useState<string | null>(null)
   const save = async (clear: boolean) => {
+    setError(null)
     const p = clear ? null : toPaisa(raw)
     if (!clear && p == null) return setError('Enter a valid price')
     try {
-      await api(`products/${product.id}/branch-price/`, { body: { sale_price_paisa: p } })
+      await api(`products/${product.id}/branch-price/`, { branch: where.value!, body: { branch: where.value, sale_price_paisa: p } })
       onSaved()
     } catch (e) {
       setError((e as Error).message)
     }
   }
   return (
-    <Modal title={`${product.name} — price at ${branch?.code}`} onClose={onClose}>
-      <ErrorBox error={error} />
+    <Modal title={`${product.name} — branch price`} onClose={onClose}>
+      <ErrorBox error={error || current.error} />
       <p className="muted">Default price {npr(product.sale_price_paisa)}. Leave the override empty to use it.</p>
+      <BranchPicker choice={where} />
       <Field label="Branch price (Rs)"><input autoFocus value={raw} onChange={(e) => setRaw(e.target.value)} /></Field>
       <div className="modal-foot">
-        <Button onClick={() => void save(true)}>Clear override</Button>
-        <Button kind="primary" onClick={() => void save(false)}>Save</Button>
+        <Button disabled={!where.value} why="No branch where you can set prices" onClick={() => void save(true)}>Clear override</Button>
+        <Button kind="primary" disabled={!where.value} why="No branch where you can set prices" onClick={() => void save(false)}>Save</Button>
       </div>
     </Modal>
   )

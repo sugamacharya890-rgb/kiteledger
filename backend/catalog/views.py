@@ -6,12 +6,11 @@ from django.db.models import Prefetch, Q
 from django.utils import timezone
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import PermissionDenied
 from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import SAFE_METHODS, BasePermission, IsAuthenticated
 from rest_framework.response import Response
 
-from accounts.permissions import HasBranchPerm, can
+from accounts.permissions import HasBranchPerm, can, target_branch
 from admin_extras.models import log_action
 from ims.api import MAX_PAISA, OrgFieldsMixin, OrgScopedMixin, to_int
 from inventory.models import InventoryItem
@@ -267,11 +266,10 @@ class ProductViewSet(OrgScopedMixin, viewsets.ModelViewSet):
 
     @action(detail=True, methods=["post"], url_path="branch-price")
     def branch_price(self, request, pk=None):
-        """Set (or clear with null) the active branch's price override."""
+        """Set (or clear with null) a branch's price override. The branch is named
+        in the body (``branch``) and needs catalog.manage there."""
         product = self.get_object()
-        branch = request.branch
-        if branch is None:
-            raise PermissionDenied("Select a branch")
+        branch = target_branch(request, "catalog.manage")
         price = request.data.get("sale_price_paisa")
         if price in (None, ""):
             BranchPrice.objects.filter(branch=branch, product=product).delete()
@@ -279,7 +277,13 @@ class ProductViewSet(OrgScopedMixin, viewsets.ModelViewSet):
             price = to_int(price, "sale_price_paisa", min_value=0, max_value=MAX_PAISA)
             BranchPrice.objects.update_or_create(branch=branch, product=product, defaults={"sale_price_paisa": price})
         log_action(request.user, "product.branch_price", product, branch, request, price=price)
-        return Response(self.get_serializer(self.get_queryset().get(pk=product.pk)).data)
+        # The reply describes the branch that was written, whatever the header says.
+        fresh = (Product.objects.prefetch_related(
+            "barcodes",
+            Prefetch("branch_prices", BranchPrice.objects.filter(branch=branch), to_attr="_branch_prices"),
+            Prefetch("inventory", InventoryItem.objects.filter(branch=branch), to_attr="_items"))
+            .select_related("category", "supplier", "tax_category").get(pk=product.pk))
+        return Response(self.get_serializer(fresh).data)
 
 
 class PosCatalogView(viewsets.ViewSet):

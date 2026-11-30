@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth'
+import { BranchFixed } from '../components/BranchPicker'
 import { Icon } from '../components/Icon'
+import type { BranchAccess } from '../lib/types'
 import { Availability, ProductDetail } from '../components/ProductDetail'
 import { Badge, Button, ErrorBox, Field, fmtDate, Guide, LoadMore, Modal, PageHead, QtyInput, SkeletonRows, Tabs, useLoad, usePaged, ViewOnly } from '../components/ui'
 import { api, cursorPath, qs, type Page } from '../lib/api'
@@ -226,13 +228,14 @@ export default function Inventory() {
           )}
         />
       )}
-      {adjusting && <AdjustModal item={adjusting} onClose={() => setAdjusting(null)} onDone={() => { setAdjusting(null); refresh() }} />}
-      {settings && <SettingsModal item={settings} onClose={() => setSettings(null)} onDone={() => { setSettings(null); refresh() }} />}
+      {adjusting && branch && <AdjustModal item={adjusting} branch={branch} onClose={() => setAdjusting(null)} onDone={() => { setAdjusting(null); refresh() }} />}
+      {settings && branch && <SettingsModal item={settings} branch={branch} onClose={() => setSettings(null)} onDone={() => { setSettings(null); refresh() }} />}
     </div>
   )
 }
 
-function AdjustModal({ item, onClose, onDone }: { item: Item; onClose: () => void; onDone: () => void }) {
+/** The row is this branch's stock, so the branch is shown (and sent), not picked. */
+function AdjustModal({ item, branch, onClose, onDone }: { item: Item; branch: BranchAccess; onClose: () => void; onDone: () => void }) {
   const [dir, setDir] = useState<'in' | 'out'>('out')
   const [qty, setQty] = useState(1)
   const [reason, setReason] = useState('')
@@ -241,7 +244,8 @@ function AdjustModal({ item, onClose, onDone }: { item: Item; onClose: () => voi
   return (
     <Modal title={`Adjust ${item.name}`} onClose={onClose}>
       <ErrorBox error={error} />
-      <p className="muted">On hand: {item.quantity_on_hand}. Adjustments are logged as stock movements at the current average cost.</p>
+      <p className="muted">On hand at {branch.code}: {item.quantity_on_hand}. Adjustments are logged as stock movements at the current average cost.</p>
+      <BranchFixed name={branch.name} code={branch.code} />
       <div className="form-grid">
         <Field label="Direction">
           <select value={dir} onChange={(e) => setDir(e.target.value as 'in' | 'out')}>
@@ -261,7 +265,7 @@ function AdjustModal({ item, onClose, onDone }: { item: Item; onClose: () => voi
           onClick={async () => {
             setError(null)
             try {
-              await api('inventory/adjust/', { body: { product: item.product, qty: dir === 'in' ? n : -n, reason } })
+              await api('inventory/adjust/', { branch: branch.id, body: { branch: branch.id, product: item.product, qty: dir === 'in' ? n : -n, reason } })
               onDone()
             } catch (e) {
               setError((e as Error).message)
@@ -275,12 +279,13 @@ function AdjustModal({ item, onClose, onDone }: { item: Item; onClose: () => voi
   )
 }
 
-function SettingsModal({ item, onClose, onDone }: { item: Item; onClose: () => void; onDone: () => void }) {
+function SettingsModal({ item, branch, onClose, onDone }: { item: Item; branch: BranchAccess; onClose: () => void; onDone: () => void }) {
   const [f, setF] = useState({ reorder_point: item.reorder_point, reorder_qty: item.reorder_qty, allow_negative: item.allow_negative })
   const [error, setError] = useState<string | null>(null)
   return (
     <Modal title={`${item.name} — stock settings`} onClose={onClose}>
       <ErrorBox error={error} />
+      <BranchFixed name={branch.name} code={branch.code} />
       <div className="form-grid">
         <Field label="Reorder point"><QtyInput className="" min={0} value={f.reorder_point} onChange={(n) => setF({ ...f, reorder_point: n })} /></Field>
         <Field label="Reorder quantity"><QtyInput className="" min={0} value={f.reorder_qty} onChange={(n) => setF({ ...f, reorder_qty: n })} /></Field>
@@ -295,7 +300,7 @@ function SettingsModal({ item, onClose, onDone }: { item: Item; onClose: () => v
           setError(null)
           try {
             // By product, so a product never stocked here can get a reorder point too.
-            await api('inventory/settings/', { body: { product: item.product, ...f } })
+            await api('inventory/settings/', { branch: branch.id, body: { branch: branch.id, product: item.product, ...f } })
             onDone()
           } catch (e) {
             setError((e as Error).message)

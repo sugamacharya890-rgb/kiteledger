@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth'
+import { BranchFixed, BranchPicker, useBranchChoice } from '../components/BranchPicker'
 import { Icon, initials } from '../components/Icon'
 import { ProductPicker } from '../components/ProductPicker'
 import { Button, ErrorBox, Field, fmtDate, Guide, LoadMore, Modal, PageHead, QtyInput, SkeletonRows, Status, Tabs, useLoad, usePaged, ViewOnly } from '../components/ui'
@@ -81,6 +82,9 @@ export default function Purchasing() {
 interface Draft { lines: { product: number; name: string; qty: number; cost: string }[]; supplier: number | null }
 
 function POForm({ po, draft, onClose, onSaved }: { po: PO | null; draft?: Draft; onClose: () => void; onSaved: () => void }) {
+  const { branch, selectBranch } = useAuth()
+  // A new PO names the branch receiving the goods; an existing one stays at its own branch (this one).
+  const where = useBranchChoice('purchasing.manage')
   const suppliers = useLoad(() => api<{ id: number; name: string }[]>('suppliers/'), [])
   const [supplier, setSupplier] = useState(po ? String(po.supplier) : draft?.supplier ? String(draft.supplier) : '')
   const [newSupplier, setNewSupplier] = useState('')
@@ -96,6 +100,7 @@ function POForm({ po, draft, onClose, onSaved }: { po: PO | null; draft?: Draft;
       let sup = supplier
       if (!sup) throw new Error('Choose a supplier (or add a new one)')
       if (!lines.length) throw new Error('Add at least one product')
+      if (!po && !where.value) throw new Error('No branch where you can order stock')
       if (sup === 'new') sup = String((await api<{ id: number }>('suppliers/', { body: { name: newSupplier, pan: newSupplierPan } })).id)
       const body = {
         supplier: Number(sup), expected_at: expected || null, note,
@@ -105,7 +110,12 @@ function POForm({ po, draft, onClose, onSaved }: { po: PO | null; draft?: Draft;
           return { product: l.product, qty_ordered: l.qty, unit_cost_paisa: c }
         }),
       }
-      await api(po ? `purchase-orders/${po.id}/` : 'purchase-orders/', { method: po ? 'PUT' : 'POST', body })
+      if (po) await api(`purchase-orders/${po.id}/`, { method: 'PUT', body })
+      else {
+        await api('purchase-orders/', { branch: where.value!, body: { ...body, branch: where.value } })
+        // Goods are received at that branch: work there, so the list shows the new PO.
+        if (where.value !== branch?.id) await selectBranch(where.value!)
+      }
       onSaved()
     } catch (e) {
       setError((e as Error).message)
@@ -123,6 +133,8 @@ function POForm({ po, draft, onClose, onSaved }: { po: PO | null; draft?: Draft;
         </div>
       )}
       <div className="form-grid">
+        {po ? (branch && <BranchFixed name={branch.name} code={branch.code} label="Deliver to" />)
+          : <BranchPicker choice={where} label="Deliver to" />}
         <Field label="Supplier">
           <select value={supplier} onChange={(e) => setSupplier(e.target.value)}>
             <option value="">Choose…</option>
@@ -279,6 +291,8 @@ function PurchaseReturns({ manage }: { manage: boolean }) {
 }
 
 function PurchaseReturnForm({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+  const { branch, selectBranch } = useAuth()
+  const from = useBranchChoice('purchasing.manage')
   const suppliers = useLoad(() => api<{ id: number; name: string }[]>('suppliers/'), [])
   const [supplier, setSupplier] = useState('')
   const [reason, setReason] = useState('')
@@ -290,6 +304,7 @@ function PurchaseReturnForm({ onClose, onSaved }: { onClose: () => void; onSaved
       <ErrorBox error={error} />
       <p className="muted small">Stock leaves at its current average cost and the input VAT is reversed in the VAT return working.</p>
       <div className="form-grid">
+        <BranchPicker choice={from} label="Goods leave from" />
         <Field label="Supplier">
           <select value={supplier} onChange={(e) => setSupplier(e.target.value)}>
             <option value="">Choose…</option>
@@ -313,11 +328,12 @@ function PurchaseReturnForm({ onClose, onSaved }: { onClose: () => void; onSaved
       </table>
       <div className="modal-foot">
         <Button onClick={onClose}>Cancel</Button>
-        <Button kind="primary" disabled={!supplier || !lines.length || !reason.trim()}
-          why={!supplier ? 'Choose the supplier' : !lines.length ? 'Add the products going back' : 'Enter a reason for the return'} onClick={async () => {
+        <Button kind="primary" disabled={!from.value || !supplier || !lines.length || !reason.trim()}
+          why={!from.value ? 'No branch where you can return stock' : !supplier ? 'Choose the supplier' : !lines.length ? 'Add the products going back' : 'Enter a reason for the return'} onClick={async () => {
           setError(null)
           try {
-            await api('purchase-returns/', { body: { supplier: Number(supplier), reason, supplier_note_ref: noteRef, lines: lines.map((l) => ({ product: l.product, qty: l.qty })) } })
+            await api('purchase-returns/', { branch: from.value!, body: { branch: from.value, supplier: Number(supplier), reason, supplier_note_ref: noteRef, lines: lines.map((l) => ({ product: l.product, qty: l.qty })) } })
+            if (from.value !== branch?.id) await selectBranch(from.value!)
             onSaved()
           } catch (e) {
             setError((e as Error).message)

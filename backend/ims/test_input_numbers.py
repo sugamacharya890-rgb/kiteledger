@@ -77,7 +77,7 @@ class BadNumbers(TestCase):
         P("product.excise_rate", self.adm, "post", "products/", lambda v: {"sku": f"N{uuid.uuid4().hex[:6]}", "name": "x", "sale_price_paisa": 100, "excise_rate": v}, ok_kinds=("zero", "dec", "dec_str"))
         P("product.blocked_pct", self.adm, "post", "products/", lambda v: {"sku": f"N{uuid.uuid4().hex[:6]}", "name": "x", "sale_price_paisa": 100, "input_credit_blocked_pct": v}, ok_kinds=("zero",))
         P("product.pack_qty", self.adm, "post", "products/", lambda v: {"sku": f"N{uuid.uuid4().hex[:6]}", "name": "x", "sale_price_paisa": 100, "barcodes": [{"code": uuid.uuid4().hex[:10], "pack_qty": v}]})
-        P("product.branch_price", self.adm, "post", f"products/{p1}/branch-price/", lambda v: {"sale_price_paisa": v}, ok_kinds=("null", "zero", "empty"))  # empty/null = remove the override
+        P("product.branch_price", self.adm, "post", f"products/{p1}/branch-price/", lambda v: {"branch": self.w.a.id, "sale_price_paisa": v}, ok_kinds=("null", "zero", "empty"))  # empty/null = remove the override
         P("shift.open", self.mgr, "post", "pos/shifts/open/", lambda v: {"register_id": self.w.reg_a.id, "opening_cash_paisa": v}, ok_kinds=("zero",))
         P("shift.close", self.mgr, "post", f"pos/shifts/{self.shift.id}/close/", lambda v: {"counted_cash_paisa": v}, ok_kinds=("zero",))
         P("checkout.qty", self.mgr, "post", "pos/checkout", lambda v: cart(lines=[{"product_id": p1, "qty": v}]))
@@ -92,12 +92,12 @@ class BadNumbers(TestCase):
         P("debit.rate", self.mgr, "post", f"sales/{self.sale.id}/debit-note/", lambda v: {"taxable_paisa": 100, "reason": "r", "tax_rate": v}, ok_kinds=("zero", "dec", "dec_str", "exp"))
         P("inventory.reorder_point", self.mgr, "patch", f"inventory/{item}/", lambda v: {"reorder_point": v}, ok_kinds=("zero",))
         P("inventory.reorder_qty", self.mgr, "patch", f"inventory/{item}/", lambda v: {"reorder_qty": v}, ok_kinds=("zero",))
-        P("adjust.qty", self.mgr, "post", "inventory/adjust/", lambda v: {"product": p1, "qty": v, "reason": "r"}, ok_kinds=("neg",))
-        P("transfer.qty_sent", self.mgr, "post", "transfers/", lambda v: {"to_branch": self.w.b.id, "lines": [{"product": p1, "qty_sent": v}]})
+        P("adjust.qty", self.mgr, "post", "inventory/adjust/", lambda v: {"branch": self.w.a.id, "product": p1, "qty": v, "reason": "r"}, ok_kinds=("neg",))
+        P("transfer.qty_sent", self.mgr, "post", "transfers/", lambda v: {"branch": self.w.a.id, "to_branch": self.w.b.id, "lines": [{"product": p1, "qty_sent": v}]})
         P("stocktake.counted", self.mgr, "post", f"stocktakes/{st.id}/lines/", lambda v: {"lines": [{"id": st.lines.first().id if st.lines.exists() else 1, "counted_qty": v, "reason": "r"}]}, ok_kinds=("zero", "null", "empty"))  # empty = not counted yet
-        P("po.qty", self.mgr, "post", "purchase-orders/", lambda v: {"supplier": self.supplier.id, "lines": [{"product": p1, "qty_ordered": v, "unit_cost_paisa": 100}]})
-        P("po.cost", self.mgr, "post", "purchase-orders/", lambda v: {"supplier": self.supplier.id, "lines": [{"product": p1, "qty_ordered": 1, "unit_cost_paisa": v}]}, ok_kinds=("zero",))
-        P("purchase_return.qty", self.mgr, "post", "purchase-returns/", lambda v: {"supplier": self.supplier.id, "reason": "r", "lines": [{"product": p1, "qty": v}]})
+        P("po.qty", self.mgr, "post", "purchase-orders/", lambda v: {"branch": self.w.a.id, "supplier": self.supplier.id, "lines": [{"product": p1, "qty_ordered": v, "unit_cost_paisa": 100}]})
+        P("po.cost", self.mgr, "post", "purchase-orders/", lambda v: {"branch": self.w.a.id, "supplier": self.supplier.id, "lines": [{"product": p1, "qty_ordered": 1, "unit_cost_paisa": v}]}, ok_kinds=("zero",))
+        P("purchase_return.qty", self.mgr, "post", "purchase-returns/", lambda v: {"branch": self.w.a.id, "supplier": self.supplier.id, "reason": "r", "lines": [{"product": p1, "qty": v}]})
         P("tax_rate.vat", self.adm, "post", "compliance/tax-categories/1/rates/", lambda v: {"effective_from": "2026-01-01", "vat_rate": v, "levy_rate": 0}, ok_kinds=("zero", "dec", "dec_str", "exp"))
         P("settings.abbrev_limit", self.adm, "patch", "compliance/settings", lambda v: {"abbreviated_invoice_limit_paisa": v}, ok_kinds=("zero",))
         screen = lambda qty: {"mode": "cart", "store": "S", "total": "1.00",  # noqa: E731

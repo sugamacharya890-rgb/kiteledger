@@ -70,7 +70,7 @@ class StockListTests(TestCase):
 
     def test_settings_on_a_never_stocked_product(self):
         c = self.w.client(self.w.manager_a, self.w.a)
-        r = c.post("/api/v1/inventory/settings/", {"product": self.new.id, "reorder_point": 4}, format="json")
+        r = c.post("/api/v1/inventory/settings/", {"branch": self.w.a.id, "product": self.new.id, "reorder_point": 4}, format="json")
         self.assertEqual(r.status_code, 200, r.data)
         item = InventoryItem.objects.get(branch=self.w.a, product=self.new)
         self.assertEqual((item.reorder_point, item.quantity_on_hand), (4, 0))
@@ -118,6 +118,6 @@ class StockListOtherBusinessTests(TestCase):
 
     def test_settings_refuses_other_business_product(self):
         c = self.w.client(self.w.manager_a, self.w.a)
-        r = c.post("/api/v1/inventory/settings/", {"product": self.shirt.id, "reorder_point": 2}, format="json")
+        r = c.post("/api/v1/inventory/settings/", {"branch": self.w.a.id, "product": self.shirt.id, "reorder_point": 2}, format="json")
         self.assertEqual(r.status_code, 400)
         self.assertFalse(InventoryItem.objects.filter(branch=self.w.a, product=self.shirt).exists())

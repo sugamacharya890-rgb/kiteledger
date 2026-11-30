@@ -87,8 +87,10 @@ class TwoBusinesses(TestCase):
 
     def test_no_transfers_between_businesses(self):
         c = self.api(self.w.manager_a, self.w.a)
-        r = c.post("/api/v1/transfers/", {"to_branch": self.bb.id, "lines": []}, format="json")
+        r = c.post("/api/v1/transfers/", {"branch": self.w.a.id, "to_branch": self.bb.id,
+                                          "lines": [{"product": self.w.p1.id, "qty_sent": 1}]}, format="json")
         self.assertEqual(r.status_code, 400)
+        self.assertIn("to_branch", r.data)  # refused for the destination, not for something else
 
     # --- tax documents, numbering, CBMS ---------------------------------------------------
     def test_invoice_prints_its_own_business_pan_and_numbers_independently(self):

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useAuth } from '../auth'
+import { BranchPicker, useBranchChoice } from '../components/BranchPicker'
 import { ProductPicker } from '../components/ProductPicker'
 import { Button, ErrorBox, Field, fmtDate, Guide, LoadMore, Modal, PageHead, QtyInput, SkeletonRows, Status, useLoad, usePaged, ViewOnly } from '../components/ui'
 import { api, qs } from '../lib/api'
@@ -57,20 +58,22 @@ export default function Transfers() {
 }
 
 function NewTransfer({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
-  const { branch } = useAuth()
+  const { branch, selectBranch } = useAuth()
+  const from = useBranchChoice('transfer.manage')
   const branches = useLoad(() => api<{ id: number; code: string; name: string }[]>('branches/directory/'), [])
   const [to, setTo] = useState('')
   const [note, setNote] = useState('')
   const [lines, setLines] = useState<{ product: number; name: string; qty: number }[]>([])
   const [error, setError] = useState<string | null>(null)
   return (
-    <Modal title={`Transfer out of ${branch?.code}`} onClose={onClose} wide>
+    <Modal title={`Transfer out of ${from.chosen?.name ?? branch?.name ?? ''}`} onClose={onClose} wide>
       <ErrorBox error={error} />
       <div className="form-grid">
+        <BranchPicker choice={from} label="From branch" />
         <Field label="To branch">
           <select value={to} onChange={(e) => setTo(e.target.value)}>
             <option value="">Choose…</option>
-            {branches.data?.filter((b) => b.id !== branch?.id).map((b) => <option key={b.id} value={b.id}>{b.code} — {b.name}</option>)}
+            {branches.data?.filter((b) => b.id !== from.value).map((b) => <option key={b.id} value={b.id}>{b.name} ({b.code})</option>)}
           </select>
         </Field>
         <Field label="Note"><input value={note} onChange={(e) => setNote(e.target.value)} /></Field>
@@ -89,10 +92,13 @@ function NewTransfer({ onClose, onSaved }: { onClose: () => void; onSaved: () =>
       </table>
       <div className="modal-foot">
         <Button onClick={onClose}>Cancel</Button>
-        <Button kind="primary" disabled={!to || !lines.length} why={!to ? 'Choose the branch to send to' : 'Add the products to send'} onClick={async () => {
+        <Button kind="primary" disabled={!from.value || !to || Number(to) === from.value || !lines.length}
+          why={!from.value ? 'No branch where you can send transfers' : !to || Number(to) === from.value ? 'Choose the branch to send to' : 'Add the products to send'} onClick={async () => {
           setError(null)
           try {
-            await api('transfers/', { body: { to_branch: Number(to), note, lines: lines.map((l) => ({ product: l.product, qty_sent: l.qty })) } })
+            await api('transfers/', { branch: from.value!, body: { branch: from.value, to_branch: Number(to), note, lines: lines.map((l) => ({ product: l.product, qty_sent: l.qty })) } })
+            // The sending branch dispatches it: work there, so the list shows the new draft.
+            if (from.value !== branch?.id) await selectBranch(from.value!)
             onSaved()
           } catch (e) {
             setError((e as Error).message)
