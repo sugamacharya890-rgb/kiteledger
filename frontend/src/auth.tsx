@@ -3,6 +3,7 @@ import { NetworkError, api, setActiveBranch, setActiveOrg } from './lib/api'
 import { cacheLogin, kvGet, kvSet, offlineLogin } from './lib/offline'
 import { setOnline } from './lib/sync'
 import type { BranchAccess, Me } from './lib/types'
+import { initialBranch } from './lib/activeBranch'
 
 interface AuthState {
   me: Me | null
@@ -77,13 +78,15 @@ export function AuthProvider({ children, offline = true }: { children: ReactNode
     }
     if (m.active_org_id) void kvSet(`org:${m.id}`, m.active_org_id)
     rememberSignedIn(true)
-    setMe(m)
-    setActiveOrg(m.active_org_id ?? null)
+    // Work out the branch before publishing ``me``: a render with ``me`` set and no branch makes
+    // App pick the first outlet and move the server session there, while this then shows another
+    // (the screen said KTM, the session said BRT, and the next reload opened BRT).
     const remembered = await kvGet<number>(`branch:${m.id}`)
-    const ids = m.branches.map((b) => b.id)
-    const id = [m.active_branch_id, remembered, ids.length === 1 ? ids[0] : null].find((x) => x && ids.includes(x)) ?? null
-    setBranchId(id)
+    const id = initialBranch(m.active_branch_id, remembered, m.branches.map((b) => b.id))
+    setActiveOrg(m.active_org_id ?? null)
     setActiveBranch(id)
+    setBranchId(id)
+    setMe(m)
   }, [])
 
   useEffect(() => {
