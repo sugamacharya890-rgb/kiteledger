@@ -11,8 +11,9 @@ interface Supplier { id: number; name: string; pan: string; phone: string; email
 interface Movement { id: number; type: string; qty: number; unit_cost_paisa: number; ref: string; ref_type: string; at: string; by_name: string | null; reason: string }
 interface StockInfo { quantity_on_hand: number; reorder_point: number; reorder_qty: number; weighted_avg_cost_paisa: number; value_paisa: number }
 
-export function Availability({ onHand, reorderPoint }: { onHand: number | null | undefined; reorderPoint?: number }) {
-  if (onHand == null) return <span className="muted">—</span>
+/** ``stocked={false}``: the product has never had stock at this branch (no stock row yet). */
+export function Availability({ onHand, reorderPoint, stocked }: { onHand: number | null | undefined; reorderPoint?: number; stocked?: boolean }) {
+  if (onHand == null || stocked === false) return <span className="muted">Not stocked here</span>
   if (onHand <= 0) return <span className="avail avail-out">Out of stock</span>
   if (reorderPoint != null && reorderPoint > 0 && onHand <= reorderPoint) return <span className="avail avail-low">Low stock</span>
   return <span className="avail avail-in">In stock</span>

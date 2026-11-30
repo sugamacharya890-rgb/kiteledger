@@ -70,7 +70,9 @@ export function KpiGrid({ period, analytics, summaries, cbms }: {
   const todayBills = summaries.reduce((a, b) => a + b.today.count, 0)
   const inventory = summaries.reduce((a, b) => a + b.inventory_value_paisa, 0)
   const low = summaries.reduce((a, b) => a + b.low_stock, 0)
-  const out = summaries.reduce((a, b) => a + b.out_of_stock, 0)
+  // out_of_stock includes products never stocked at an outlet; the pill counts the ones that ran out.
+  const notStocked = summaries.reduce((a, b) => a + (b.not_stocked ?? 0), 0)
+  const out = summaries.reduce((a, b) => a + b.out_of_stock, 0) - notStocked
 
   const revenue = isToday ? todayRevenue : c?.revenue_paisa
   // The ring: this period's revenue against the one before (there are no sales targets on the server).
@@ -104,7 +106,7 @@ export function KpiGrid({ period, analytics, summaries, cbms }: {
         label="Inventory value"
         value={<CountUp value={inventory} format={npr} />}
         i={2}
-        foot={<span className="muted">At average cost, {summaries.length === 1 ? summaries[0].code : `${summaries.length} outlets`}</span>}
+        foot={<span className="muted">At average cost, {summaries.length === 1 ? summaries[0].code : `${summaries.length} outlets`}{notStocked ? ` · ${count(notStocked)} not stocked` : ''}</span>}
         aside={(low + out) > 0
           ? <span className="kpi-pill warn fig">{low} low{out ? ` · ${out} out` : ''}</span>
           : <span className="kpi-pill quiet">Stock healthy</span>}

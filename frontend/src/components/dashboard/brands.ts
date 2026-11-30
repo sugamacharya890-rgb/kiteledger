@@ -117,7 +117,7 @@ export function brandFigures(b: BrandData, period: Period): BrandFigures | null 
     inventory: sum((x) => x.inventory_value_paisa),
     outlets: s.length,
     low: sum((x) => x.low_stock),
-    out: sum((x) => x.out_of_stock),
+    out: sum((x) => x.out_of_stock - (x.not_stocked ?? 0)), // ran out; never-stocked products aren't counted here
     issues: sum((x) => x.stock_conflicts + x.negative_stock + x.needs_review) + b.dashboard.fonepay_mismatches.length,
   }
 }

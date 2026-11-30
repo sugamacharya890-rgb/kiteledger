@@ -1,5 +1,4 @@
 from django.db import transaction
-from django.db.models import F
 from rest_framework import mixins, serializers, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
@@ -8,10 +7,9 @@ from rest_framework.response import Response
 from accounts.permissions import PerActionPermissionMixin
 from admin_extras.models import log_action
 from catalog.models import Category
-from reporting.queries import stock_summary
 from ims.api import MAX_QTY, BranchScopedMixin, lines_of, to_int
 
-from . import services
+from . import queries, services
 from .models import InventoryItem, StockMovement, StockTransfer, StockTransferLine, Stocktake, StocktakeLine
 
 
@@ -36,6 +34,29 @@ class InventoryItemSerializer(serializers.ModelSerializer):
         return max(item.quantity_on_hand, 0) * item.weighted_avg_cost_paisa
 
 
+class StockRowSerializer(serializers.Serializer):
+    """One product's stock at the branch (inventory.queries.branch_stock): the
+    same fields as InventoryItemSerializer, ``id`` None when never stocked here."""
+
+    id = serializers.IntegerField(source="item_id", allow_null=True)
+    product = serializers.IntegerField(source="pk")
+    sku = serializers.CharField()
+    name = serializers.CharField()
+    unit = serializers.CharField()
+    category = serializers.CharField(source="category.name", default=None)
+    quantity_on_hand = serializers.IntegerField(source="on_hand")
+    reorder_point = serializers.IntegerField()
+    reorder_qty = serializers.IntegerField()
+    weighted_avg_cost_paisa = serializers.IntegerField(source="avg_cost")
+    allow_negative = serializers.BooleanField()
+    value_paisa = serializers.SerializerMethodField()
+    supplier = serializers.IntegerField(source="supplier_id", default=None)
+    stocked = serializers.BooleanField()
+
+    def get_value_paisa(self, row):
+        return max(row.on_hand, 0) * row.avg_cost if row.stocked else 0
+
+
 class MovementSerializer(serializers.ModelSerializer):
     sku = serializers.CharField(source="product.sku", read_only=True)
     name = serializers.CharField(source="product.name", read_only=True)
@@ -55,23 +76,44 @@ class InventoryItemViewSet(BranchScopedMixin, mixins.ListModelMixin, mixins.Retr
     default_perms = ("inventory.adjust",)
     http_method_names = ["get", "patch", "post"]
 
-    def get_queryset(self):
-        qs = super().get_queryset()
-        p = self.request.query_params
+    def list(self, request):
+        """Every product of the business at this branch, stocked here or not
+        (inventory.queries). Filters use the same definitions as the tiles."""
+        from django.db.models import Q
+
+        rows = queries.branch_stock(request.branch)
+        p = request.query_params
         if q := p.get("q"):
-            qs = qs.filter(product__name__icontains=q) | qs.filter(product__sku__icontains=q)
-        if p.get("low") == "1":
-            qs = qs.filter(quantity_on_hand__lte=F("reorder_point"))
-        if p.get("negative") == "1":
-            qs = qs.filter(quantity_on_hand__lt=0)
-        if p.get("out") == "1":
-            qs = qs.filter(quantity_on_hand__lte=0)
-        return qs
+            rows = rows.filter(Q(name__icontains=q) | Q(sku__icontains=q))
+        for flag, cond in (("low", queries.LOW), ("out", queries.OUT), ("negative", queries.NEGATIVE),
+                           ("not_stocked", queries.NOT_STOCKED)):
+            if p.get(flag) == "1":
+                rows = rows.filter(cond)
+        page = self.paginate_queryset(rows)
+        return self.get_paginated_response(StockRowSerializer(page, many=True).data)
 
     @action(detail=False, methods=["get"])
     def summary(self, request):
-        items = InventoryItem.objects.filter(branch=request.branch)
-        return Response({"items": items.count(), **stock_summary(items)})
+        return Response(queries.stock_counts(request.branch))
+
+    @action(detail=False, methods=["post"], url_path="settings")
+    def stock_settings(self, request):
+        """Reorder point, reorder quantity and "allow below zero" for a product
+        at this branch, stocked here yet or not (a settings row, no stock change)."""
+        from catalog.models import Product
+
+        product_id = to_int(request.data.get("product"), "product", min_value=1)
+        if not Product.objects.filter(pk=product_id, org_id=request.branch.org_id).exists():
+            raise serializers.ValidationError({"product": "Unknown product"})
+        item, _ = InventoryItem.objects.get_or_create(
+            branch=request.branch, product_id=product_id,
+            defaults={"weighted_avg_cost_paisa": Product.objects.get(pk=product_id).cost_price_paisa})
+        ser = InventoryItemSerializer(item, data={k: request.data[k] for k in ("reorder_point", "reorder_qty",
+                                                                                "allow_negative") if k in request.data},
+                                      partial=True)
+        ser.is_valid(raise_exception=True)
+        self.perform_update(ser)
+        return Response(ser.data)
 
     def perform_update(self, serializer):
         item = serializer.save()

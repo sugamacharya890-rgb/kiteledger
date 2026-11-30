@@ -3,11 +3,12 @@ indexes. "Today" is the branch's local day (§18). If a tile gets slow, add a
 nightly summary table rather than a cache."""
 from datetime import datetime, time, timedelta
 
-from django.db.models import Count, ExpressionWrapper, F, IntegerField, Q, Sum
+from django.db.models import Count, F, Q, Sum
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 
 from inventory.models import InventoryItem
+from inventory.queries import stock_counts
 from purchasing.models import PurchaseOrder
 from sales.models import FonepayMismatch, Sale, SaleLine
 
@@ -24,19 +25,6 @@ def _sales_since(branch, since):
     return {"total_paisa": agg["total"] or 0, "count": agg["count"]}
 
 
-def stock_summary(items):
-    """Stock health of an InventoryItem queryset; shared by dashboards and the inventory screen."""
-    value = items.filter(quantity_on_hand__gt=0).aggregate(
-        v=Sum(ExpressionWrapper(F("quantity_on_hand") * F("weighted_avg_cost_paisa"), output_field=IntegerField()))
-    )["v"] or 0
-    return {
-        "inventory_value_paisa": value,
-        "low_stock": items.filter(quantity_on_hand__lte=F("reorder_point"), reorder_point__gt=0).count(),
-        "out_of_stock": items.filter(quantity_on_hand__lte=0).count(),
-        "negative_stock": items.filter(quantity_on_hand__lt=0).count(),
-    }
-
-
 def branch_summary(branch):
     today = local_day_start(branch)
     week = local_day_start(branch, today.weekday())
@@ -46,7 +34,7 @@ def branch_summary(branch):
         "today": _sales_since(branch, today),
         "week": _sales_since(branch, week),
         "month": _sales_since(branch, month),
-        **stock_summary(InventoryItem.objects.filter(branch=branch)),
+        **stock_counts(branch),
         "stock_conflicts": Sale.objects.filter(branch=branch, stock_conflict=True, conflict_resolution="").count(),
         "needs_review": Sale.objects.filter(branch=branch).filter(
             Q(needs_review=True) | Q(status=Sale.PAYMENT_ORPHAN)).count(),
@@ -102,11 +90,16 @@ def slow_movers(branches, days=30, limit=20):
 
 
 def low_stock_alerts(branches, limit=50):
+    """Stocked items that are low or out, worst first, each tagged ``kind``
+    ("low" or "out", the same definitions as the Stock tiles). Products never
+    stocked at a branch are not alerts: they show as "not stocked" counts."""
     items = (InventoryItem.objects.filter(branch__in=branches)
              .filter(Q(quantity_on_hand__lte=F("reorder_point"), reorder_point__gt=0) | Q(quantity_on_hand__lte=0))
+             .filter(product__archived_at__isnull=True, product__is_active=True)
              .select_related("product", "branch").order_by("quantity_on_hand")[:limit])
     return [{"branch": i.branch.code, "product_id": i.product_id, "sku": i.product.sku, "name": i.product.name,
-             "on_hand": i.quantity_on_hand, "reorder_point": i.reorder_point, "reorder_qty": i.reorder_qty}
+             "on_hand": i.quantity_on_hand, "reorder_point": i.reorder_point, "reorder_qty": i.reorder_qty,
+             "kind": "out" if i.quantity_on_hand <= 0 else "low"}
             for i in items]
 
 

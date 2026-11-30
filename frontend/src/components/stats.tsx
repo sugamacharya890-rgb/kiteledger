@@ -12,14 +12,16 @@ interface Period { total_paisa: number; count: number }
 export interface BranchSummary {
   branch_id: number; code: string; name: string; timezone: string
   today: Period; week: Period; month: Period
-  inventory_value_paisa: number; low_stock: number; out_of_stock: number; negative_stock: number
+  inventory_value_paisa: number; low_stock: number; negative_stock: number
+  /** Includes the products never stocked here (``not_stocked``): the same count as the Stock page's tile. */
+  out_of_stock: number; not_stocked: number
   stock_conflicts: number; needs_review: number; pending_pos: number
 }
 export interface ReportLists {
   trend: Record<string, number | string>[]
   top_products: { product_id: number; product__sku: string; product__name: string; qty: number; revenue_paisa: number }[]
   slow_movers: { branch: string; sku: string; name: string; on_hand: number; value_paisa: number }[]
-  low_stock: { branch: string; sku: string; name: string; on_hand: number; reorder_point: number; reorder_qty: number }[]
+  low_stock: { branch: string; sku: string; name: string; on_hand: number; reorder_point: number; reorder_qty: number; kind?: 'low' | 'out' }[]
   stock_conflicts: { id: number; branch__code: string; receipt_number: string; total_paisa: number; paid_at: string; offline: boolean }[]
 }
 

@@ -36,8 +36,11 @@ const issuesOf = (b: BranchSummary, fonepay: number) => b.stock_conflicts + b.ne
 
 function StockHealth({ b }: { b: BranchSummary }) {
   if (b.negative_stock) return <span className="health bad">{b.negative_stock} negative</span>
-  if (b.out_of_stock) return <span className="health warn">{b.out_of_stock} out</span>
+  // out_of_stock includes products never stocked here; those aren't a warning, just a count.
+  const ranOut = b.out_of_stock - (b.not_stocked ?? 0)
+  if (ranOut > 0) return <span className="health warn">{ranOut} out</span>
   if (b.low_stock) return <span className="health warn">{b.low_stock} low</span>
+  if (b.not_stocked) return <span className="health ok">Stock OK · {b.not_stocked} not stocked</span>
   return <span className="health ok">Stock OK</span>
 }
 

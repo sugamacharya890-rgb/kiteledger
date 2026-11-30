@@ -3,10 +3,13 @@ import { useAuth } from '../../auth'
 import { count } from '../analytics'
 import { Icon } from '../Icon'
 
-export interface LowRow { branch: string; sku: string; name: string; on_hand: number; reorder_point: number; reorder_qty: number; brand?: { id: number; name: string } }
+export interface LowRow { branch: string; sku: string; name: string; on_hand: number; reorder_point: number; reorder_qty: number; kind?: 'low' | 'out'; brand?: { id: number; name: string } }
 
 /**
- * Items at or below their reorder point, worst first, each drawn as on-hand
+ * Stocked items that are low (at or below their reorder point) or out (nothing
+ * on hand), worst first; the title counts both, as the server sends them
+ * (reporting.queries.low_stock_alerts). Products never stocked at an outlet
+ * aren't alerts. Each row is drawn each drawn as on-hand
  * against the reorder point. Links open Stock or Purchasing at that outlet:
  * inside a brand the outlet becomes the active branch first; on All brands
  * ``onEnterBrand`` opens that business before going there.
@@ -35,11 +38,11 @@ export function LowStockCard({ rows, onEnterBrand, limit = 6 }: {
   return (
     <section className="panel low-stock" aria-labelledby="low-stock-title">
       <header className="panel-head">
-        <h2 id="low-stock-title">Low stock <span className="muted fig">{rows.length}</span></h2>
+        <h2 id="low-stock-title">Low or out of stock <span className="muted fig">{rows.length}</span></h2>
         {rows.length > limit && <span className="muted small">Worst {limit} shown</span>}
       </header>
       {!rows.length ? (
-        <p className="low-clear"><Icon name="check" size={16} /> Every item is above its reorder point.</p>
+        <p className="low-clear"><Icon name="check" size={16} /> Every stocked item is above its reorder point.</p>
       ) : (
         <ul className="low-list">
           {shown.map((r) => {
@@ -51,7 +54,7 @@ export function LowStockCard({ rows, onEnterBrand, limit = 6 }: {
               <li key={`${r.brand?.id ?? ''}:${r.branch}:${r.sku}`}>
                 <div className="low-main">
                   <span className="low-name">{r.name}</span>
-                  <span className="muted small">{r.brand ? `${r.brand.name} · ` : ''}{r.branch} · {r.sku}</span>
+                  <span className="muted small">{r.brand ? `${r.brand.name} · ` : ''}{r.branch} · {r.sku} · {(r.kind ?? (r.on_hand <= 0 ? 'out' : 'low')) === 'out' ? <span className="text-bad">Out</span> : <span className="text-warn">Low</span>}</span>
                 </div>
                 <div className="low-bar" role="img" aria-label={`${count(r.on_hand)} on hand, reorder at ${count(r.reorder_point)}`}>
                   <span className={r.on_hand <= 0 ? 'is-out' : ''} style={{ transform: `scaleX(${ratio})` }} />

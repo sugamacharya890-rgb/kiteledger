@@ -8,8 +8,9 @@ import { api, cursorPath, qs, type Page } from '../lib/api'
 import { npr, toRupeesInput } from '../lib/money'
 import { Tile } from '../components/stats'
 
+/** One product at this branch. ``id`` is the stock row, null while ``stocked`` is false (never stocked here). */
 interface Item {
-  id: number; product: number; sku: string; name: string; unit: string; category: string | null
+  id: number | null; product: number; stocked: boolean; sku: string; name: string; unit: string; category: string | null
   quantity_on_hand: number; reorder_point: number; reorder_qty: number; weighted_avg_cost_paisa: number
   allow_negative: boolean; value_paisa: number; supplier: number | null
 }
@@ -24,20 +25,22 @@ function reorderLine(i: Item): ReorderLine {
   return { product: i.product, name: i.name, qty, cost: toRupeesInput(i.weighted_avg_cost_paisa) }
 }
 
-const FILTERS: Filter[] = ['all', 'low', 'out', 'negative']
+const FILTERS: Filter[] = ['all', 'low', 'out', 'negative', 'not_stocked']
 const EMPTY: Record<Filter, string> = {
-  all: 'No stock at this branch yet. Add products with opening stock, receive a purchase, or use Adjust → In.',
-  low: "Nothing is at or below its reorder point. Products only show here once they have a reorder point: set one with the gear icon.",
+  all: 'No products in this business yet. Add them on Products, or import a file.',
+  low: "Nothing is running low. A product shows here once it has a reorder point (set one with the gear icon) and its stock is at or below it.",
   out: 'Nothing is out of stock.',
   negative: 'Nothing is below zero.',
+  not_stocked: 'Every product has had stock at this branch.',
 }
 interface Movement {
   id: number; sku: string; name: string; type: string; qty: number; unit_cost_paisa: number; ref: string
   ref_type: string; at: string; by_name: string | null; reason: string
 }
 
-interface Summary { items: number; inventory_value_paisa: number; low_stock: number; out_of_stock: number; negative_stock: number }
-type Filter = 'all' | 'low' | 'out' | 'negative'
+/** ``out_of_stock`` includes the ``not_stocked`` products (never stocked here). */
+interface Summary { items: number; inventory_value_paisa: number; low_stock: number; out_of_stock: number; not_stocked: number; negative_stock: number }
+type Filter = 'all' | 'low' | 'out' | 'negative' | 'not_stocked'
 
 export default function Inventory() {
   const { can, branch } = useAuth()
@@ -54,7 +57,8 @@ export default function Inventory() {
   const [settings, setSettings] = useState<Item | null>(null)
   const [viewing, setViewing] = useState<Item | null>(null)
   const summary = useLoad(() => api<Summary>(`inventory/summary/${qs({ b: branch?.id })}`), [branch?.id])
-  const stock = usePaged<Item>(tab === 'movements' ? null : `inventory/${qs({ q, low: filter === 'low' ? 1 : null, out: filter === 'out' ? 1 : null, negative: filter === 'negative' ? 1 : null, b: branch?.id })}`)
+  const flags = { low: filter === 'low' ? 1 : null, out: filter === 'out' ? 1 : null, negative: filter === 'negative' ? 1 : null, not_stocked: filter === 'not_stocked' ? 1 : null }
+  const stock = usePaged<Item>(tab === 'movements' ? null : `inventory/${qs({ q, ...flags, b: branch?.id })}`)
   const moves = usePaged<Movement>(tab === 'movements' ? `movements/${qs({ b: branch?.id })}` : null)
   const canAdjust = can('inventory.adjust')
   const canOrder = can('purchasing.manage')
@@ -68,7 +72,7 @@ export default function Inventory() {
     setOrderError(null)
     try {
       const all: Item[] = []
-      let path: string | null = `inventory/${qs({ low: filter === 'low' ? 1 : null, out: filter === 'out' ? 1 : null, negative: filter === 'negative' ? 1 : null, b: branch?.id })}`
+      let path: string | null = `inventory/${qs({ ...flags, b: branch?.id })}`
       while (path && all.length < 500) {
         const page: Page<Item> = await api<Page<Item>>(path)
         all.push(...page.results)
@@ -86,7 +90,7 @@ export default function Inventory() {
 
   return (
     <div>
-      <PageHead title={`Inventory · ${branch?.code}`} sub="Stock on hand, reorder levels and movements at this branch">
+      <PageHead title={`Stock · ${branch?.name ?? ''}`} sub="Every product in the business, with what this branch has on hand">
         {tab === 'stock' && (
           <span className="input-icon search">
             <Icon name="search" size={16} />
@@ -97,7 +101,7 @@ export default function Inventory() {
       {!canAdjust && <ViewOnly>Adjusting stock and reorder points needs a stock role at this branch (manager or inventory clerk). Ask your manager if something here looks wrong.</ViewOnly>}
       <Guide id="inventory" title="Stock at this branch">
         <ul>
-          <li>Each row is what this branch has on hand. Every change is logged under <strong>Movements</strong>.</li>
+          <li>Every product in the business has a row. <strong>Not stocked here</strong> means this branch has never had any (0 on hand). Every change is logged under <strong>Movements</strong>.</li>
           <li>Stock comes in through <strong>Purchasing → Receive goods</strong>, or <strong>Adjust → In</strong> for opening stock and found items.</li>
           <li>It goes out through sales, transfers and <strong>Adjust → Out</strong> (damage, loss). Set a reorder point with the gear icon to get low-stock warnings.</li>
         </ul>
@@ -110,7 +114,7 @@ export default function Inventory() {
           active={tab === 'stock' && filter === 'low'} onClick={() => { setTab('stock'); setFilter('low') }}
           action={s?.low_stock ? 'Show items' : 'Set reorder points'} />
         <Tile label="Out of stock" value={s?.out_of_stock ?? '—'} tone={s?.out_of_stock ? 'bad' : undefined}
-          sub={s?.negative_stock ? `${s.negative_stock} below zero — recount` : 'nothing on hand'}
+          sub={s?.negative_stock ? `${s.negative_stock} below zero — recount` : s?.not_stocked ? `${s.not_stocked} never stocked here` : 'nothing on hand'}
           active={tab === 'stock' && (filter === 'out' || filter === 'negative')}
           onClick={() => { setTab('stock'); setFilter(s?.negative_stock && !s.out_of_stock ? 'negative' : 'out') }}
           action={s?.out_of_stock || s?.negative_stock ? 'Show items' : undefined} />
@@ -121,7 +125,7 @@ export default function Inventory() {
         <>
           <div className="toolbar">
             <div className="chips">
-              {([['all', 'All stock'], ['low', 'Low stock'], ['out', 'Out of stock'], ['negative', 'Negative (recount)']] as [Filter, string][]).map(([k, label]) => (
+              {([['all', 'All products'], ['low', 'Low stock'], ['out', 'Out of stock'], ['not_stocked', 'Not stocked here'], ['negative', 'Negative (recount)']] as [Filter, string][]).map(([k, label]) => (
                 <button key={k} className={`chip ${filter === k ? 'active' : ''}`} onClick={() => setFilter(k)}>{label}</button>
               ))}
             </div>
@@ -151,7 +155,7 @@ export default function Inventory() {
               </thead>
               <tbody>
                 {stock.items.map((i) => (
-                  <tr key={i.id} className="clickable" onClick={() => setViewing(i)}>
+                  <tr key={i.product} className="clickable" onClick={() => setViewing(i)}>
                     <td>
                       <div className="cell-user">
                         <span className="prod-thumb"><Icon name="package" size={18} /></span>
@@ -162,15 +166,15 @@ export default function Inventory() {
                       </div>
                     </td>
                     <td>{i.category ?? <span className="muted">—</span>}</td>
-                    <td className={`num ${i.quantity_on_hand < 0 ? 'text-bad' : i.quantity_on_hand <= i.reorder_point ? 'text-warn' : ''}`}>
+                    <td className={`num ${i.quantity_on_hand < 0 ? 'text-bad' : i.stocked && i.quantity_on_hand <= i.reorder_point ? 'text-warn' : ''}`}>
                       {i.quantity_on_hand} <span className="muted small">{i.unit}</span>
                     </td>
                     <td className="num">{i.reorder_point}</td>
                     <td className="num">{npr(i.weighted_avg_cost_paisa)}</td>
-                    <td className="num">{npr(i.value_paisa)}</td>
-                    <td><Availability onHand={i.quantity_on_hand} reorderPoint={i.reorder_point} /></td>
+                    <td className="num">{i.stocked ? npr(i.value_paisa) : <span className="zero">—</span>}</td>
+                    <td><Availability onHand={i.quantity_on_hand} reorderPoint={i.reorder_point} stocked={i.stocked} /></td>
                     <td className="row-actions" onClick={(e) => e.stopPropagation()}>
-                      {canOrder && i.quantity_on_hand <= i.reorder_point && (
+                      {canOrder && (i.quantity_on_hand <= 0 || i.quantity_on_hand <= i.reorder_point) && (
                         <Button kind="ghost" title="New purchase order for this product" onClick={() => order([i])}>Order</Button>
                       )}
                       {canAdjust && <Button kind="ghost" onClick={() => setAdjusting(i)}>Adjust</Button>}
@@ -290,7 +294,8 @@ function SettingsModal({ item, onClose, onDone }: { item: Item; onClose: () => v
         <Button kind="primary" onClick={async () => {
           setError(null)
           try {
-            await api(`inventory/${item.id}/`, { method: 'PATCH', body: f })
+            // By product, so a product never stocked here can get a reorder point too.
+            await api('inventory/settings/', { body: { product: item.product, ...f } })
             onDone()
           } catch (e) {
             setError((e as Error).message)

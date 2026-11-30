@@ -73,9 +73,9 @@ export function workbookSheets({ dashboard, branchSummaries, analytics, scopeLab
       ['Exported', `${today ? `${today.today_bs} BS, ` : ''}${new Date().toLocaleString('en-GB', { timeZone: 'Asia/Kathmandu' })} NPT`],
     ] },
     { name: 'Outlets', rows: [
-      ['Code', 'Outlet', 'Today (Rs)', 'Bills today', 'This week (Rs)', 'This month (Rs)', 'Inventory (Rs)', 'Low stock', 'Out of stock', 'Negative stock', 'Stock conflicts', 'Sales to review', 'Purchase orders pending'],
+      ['Code', 'Outlet', 'Today (Rs)', 'Bills today', 'This week (Rs)', 'This month (Rs)', 'Inventory (Rs)', 'Low stock', 'Out of stock', 'Of which never stocked', 'Negative stock', 'Stock conflicts', 'Sales to review', 'Purchase orders pending'],
       ...branchSummaries.map((b) => [b.code, b.name, money(b.today.total_paisa), b.today.count, money(b.week.total_paisa), money(b.month.total_paisa),
-        money(b.inventory_value_paisa), b.low_stock, b.out_of_stock, b.negative_stock, b.stock_conflicts, b.needs_review, b.pending_pos]),
+        money(b.inventory_value_paisa), b.low_stock, b.out_of_stock, b.not_stocked ?? 0, b.negative_stock, b.stock_conflicts, b.needs_review, b.pending_pos]),
     ] },
     { name: 'Daily', rows: [
       ['Date (AD)', 'Revenue (Rs)', 'Bills', 'Gross profit (Rs)', 'Same day, previous period (Rs)'],
