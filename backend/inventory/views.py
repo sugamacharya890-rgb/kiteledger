@@ -189,6 +189,11 @@ class TransferSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Add at least one line")
         if any(l["qty_sent"] <= 0 for l in lines):
             raise serializers.ValidationError("Quantities must be positive")
+        # Only this business's products move between its branches (and another business's
+        # product id must not come back in the reply with its name and SKU).
+        org_id = self.context["request"].target_branch.org_id
+        if any(l["product"].org_id != org_id for l in lines):
+            raise serializers.ValidationError("Unknown product")
         return lines
 
     @transaction.atomic

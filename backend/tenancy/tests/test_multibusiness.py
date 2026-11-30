@@ -92,6 +92,26 @@ class TwoBusinesses(TestCase):
         self.assertEqual(r.status_code, 400)
         self.assertIn("to_branch", r.data)  # refused for the destination, not for something else
 
+    def test_transfer_cannot_carry_another_business_product(self):
+        from inventory.models import StockTransfer
+
+        c = self.api(self.w.manager_a, self.w.a)
+        r = c.post("/api/v1/transfers/", {"branch": self.w.a.id, "to_branch": self.w.b.id,
+                                          "lines": [{"product": self.shirt.id, "qty_sent": 1}]}, format="json")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("lines", r.data)
+        self.assertNotIn("Shirt", str(r.data))  # the other business's product name never comes back
+        self.assertFalse(StockTransfer.objects.exists())
+        listed = c.get("/api/v1/transfers/").data["results"]
+        self.assertNotIn("Shirt", str(listed))
+
+    def test_transfer_with_own_product_accepted(self):
+        c = self.api(self.w.manager_a, self.w.a)
+        r = c.post("/api/v1/transfers/", {"branch": self.w.a.id, "to_branch": self.w.b.id,
+                                          "lines": [{"product": self.w.p1.id, "qty_sent": 1}]}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(r.data["lines"][0]["sku"], "P1")
+
     # --- tax documents, numbering, CBMS ---------------------------------------------------
     def test_invoice_prints_its_own_business_pan_and_numbers_independently(self):
         self.w.open_shift(self.w.reg_a, self.w.cashier_a)
