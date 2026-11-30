@@ -100,7 +100,7 @@ export default function Products() {
               </th>
               <th>Product</th><th>Category</th>
               {showCost && <th className="num">Cost (default)</th>}
-              <th className="num">Price</th><th className="num">Branch price</th><th>Tax</th><th className="num">On hand</th><th>Availability</th><th />
+              <th className="num">Price</th><th className="num" title={`Price override at ${branch?.name ?? 'this branch'}`}>Branch price ({branch?.code})</th><th>Tax</th><th className="num" title={`Stock at ${branch?.name ?? 'this branch'}; the catalog itself is business-wide`}>On hand ({branch?.code})</th><th>Availability</th><th />
             </tr>
           </thead>
           <tbody>
@@ -123,7 +123,7 @@ export default function Products() {
                 <td className="num cell-strong">{npr(p.sale_price_paisa)}</td>
                 <td className="num">{p.branch_price_paisa != null ? npr(p.branch_price_paisa) : <span className="muted">—</span>}</td>
                 <td>{p.tax_category_code ?? `${Number(p.tax_rate)}%`} {p.tax_inclusive ? <Badge>incl.</Badge> : <Badge tone="info">excl.</Badge>}</td>
-                <td className={`num ${(p.on_hand ?? 0) < 0 ? 'text-bad' : ''}`}>{p.on_hand ?? '—'}</td>
+                <td className={`num ${(p.on_hand ?? 0) < 0 ? 'text-bad' : ''}`}>{p.on_hand ?? <span className="zero">0</span>}</td>
                 <td><Availability onHand={p.on_hand} reorderPoint={p.reorder_point ?? undefined} /></td>
                 <td className="row-actions" onClick={(e) => e.stopPropagation()}>
                   {manage && <Button kind="ghost" onClick={() => setEditing(p)}>Edit</Button>}
