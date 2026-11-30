@@ -7,13 +7,17 @@ import { prefetchPage } from '../pages/routes'
 import { KiteMark } from './auth/KiteMark'
 import { CBMS_LABEL, useCbmsState } from './dashboard/cbms'
 import { exportWorkbook } from './dashboard/data'
-import { setGroupView } from './dashboard/brands'
+import { setGroupView, useGroupView } from './dashboard/brands'
 import { setOutletScope, useOutletScope } from './dashboard/scope'
 import { DashboardSkeleton } from './dashboard/Skeleton'
 import { ErrorBoundary } from './ErrorBoundary'
-import { Icon, initials, type IconName } from './Icon'
+import { CommandPalette, usePaletteShortcut } from './CommandPalette'
+import { Icon, type IconName } from './Icon'
+import { NotificationCenter } from './NotificationCenter'
 import { SyncQueue } from './SyncQueue'
-import { PageSkeleton } from './ui'
+import { Avatar, EmptyState, PageSkeleton, Segmented } from './ui'
+import { setAppearance, useAppearance, type Appearance } from '../lib/theme'
+import { toast } from '../lib/toast'
 
 type Auth = ReturnType<typeof useAuth>
 interface NavItem {
@@ -105,18 +109,95 @@ function DatePill() {
   return <span className="tb-date" title="Today in Bikram Sambat and the Gregorian calendar"><span className="fig">{d.today_bs}</span> BS<span className="tb-sep">·</span>{ad}</span>
 }
 
-function Sidebar({ auth, collapsed, onCollapse }: { auth: Auth; collapsed: boolean; onCollapse: () => void }) {
+/** The business and branch you are working in, always in view at the top of the sidebar (and in the top bar on a phone). */
+function Switcher({ auth, compact, onDashboard, scope, pickOutlet }: {
+  auth: Auth; compact?: boolean; onDashboard: boolean; scope: number | 'all'; pickOutlet: (id: number | 'all') => void
+}) {
+  const { me, branch } = auth
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  const navigate = useNavigate()
+  const group = useGroupView()
+  useEffect(() => {
+    if (!open) return
+    const down = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('pointerdown', down)
+    document.addEventListener('keydown', key)
+    return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key) }
+  }, [open])
+  if (!me) return null
+  const branches = me.branches
+  const businesses = me.businesses
+  const businessWide = auth.canOrg('dashboard.view')
+  const allBrands = businessWide && businesses.length > 1 && onDashboard && group
+  const allOutlets = businessWide && onDashboard && scope === 'all' && !allBrands
+  const title = allBrands ? 'All businesses' : me.active_org_name ?? 'Choose a business'
+  const line = allBrands ? `${businesses.length} businesses combined` : allOutlets ? `All outlets · ${branches.length}` : branch ? branch.name : 'Choose an outlet'
+  const close = () => setOpen(false)
+  return (
+    <div className={`switcher menu ${compact ? 'switcher-compact' : ''}`} ref={ref}>
+      <button type="button" className="switcher-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}
+        aria-label={`Working in ${title}, ${line}. Change`}>
+        <span className="switcher-icon" aria-hidden>{allBrands ? <Icon name="layers" size={16} /> : allOutlets ? <Icon name="building" size={16} /> : branch?.code ?? '—'}</span>
+        <span className="switcher-text">
+          <strong>{compact ? line : title}</strong>
+          {!compact && <span>{line}{branch && !allOutlets && !allBrands ? ` · ${branch.code}` : ''}</span>}
+        </span>
+        <Icon name="chevron-up-down" size={15} className="switcher-chev" />
+      </button>
+      {open && (
+        <div className="menu-pop switcher-pop" role="menu">
+          {businesses.length > 1 && (
+            <>
+              <div className="menu-label">Business</div>
+              {businessWide && (
+                <button type="button" role="menuitemradio" aria-checked={!!allBrands} className="menu-item"
+                  onClick={() => { close(); setGroupView(true); navigate('/dashboard') }}>
+                  <span><Icon name="layers" size={15} /> All businesses</span><Icon name="check" size={14} className="menu-check" />
+                </button>
+              )}
+              {businesses.map((b) => (
+                <button key={b.id} type="button" role="menuitemradio" aria-checked={!allBrands && b.id === me.active_org_id} className="menu-item"
+                  onClick={() => { close(); setOutletScope('all'); setGroupView(false); void auth.selectBusiness(b.id) }}>
+                  <span><Icon name="building" size={15} /> {b.name}</span><Icon name="check" size={14} className="menu-check" />
+                </button>
+              ))}
+              <div className="menu-sep" />
+            </>
+          )}
+          <div className="menu-label">Outlet</div>
+          {businessWide && branches.length > 1 && (
+            <button type="button" role="menuitemradio" aria-checked={allOutlets} className="menu-item" onClick={() => { close(); setGroupView(false); pickOutlet('all') }}>
+              <span><Icon name="grid" size={15} /> All outlets <span className="menu-hint">overview</span></span><Icon name="check" size={14} className="menu-check" />
+            </button>
+          )}
+          {branches.map((b) => (
+            <button key={b.id} type="button" role="menuitemradio" aria-checked={!allOutlets && !allBrands && b.id === branch?.id} className="menu-item"
+              onClick={() => { close(); setGroupView(false); pickOutlet(b.id) }}>
+              <span><Icon name="store" size={15} /> {b.name} <span className="menu-hint mono">{b.code}</span></span><Icon name="check" size={14} className="menu-check" />
+            </button>
+          ))}
+          {!branches.length && <div className="menu-head"><span>No outlet yet: ask an administrator for a role at one.</span></div>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Sidebar({ auth, collapsed, onCollapse, switcher }: { auth: Auth; collapsed: boolean; onCollapse: () => void; switcher: ReactNode }) {
   const location = useLocation()
   const visible = new Map(NAV.filter((n) => n.show(auth)).map((n) => [n.to, n]))
   const [open, setOpen] = useState<Record<string, boolean>>({})
   const link = (n: NavItem, label: string, icon: IconName, sub?: boolean) => (
-    <NavLink key={n.to} to={n.to} title={collapsed ? label : undefined} className={({ isActive }) => `nav-link ${sub ? 'nav-sub' : ''} ${isActive ? 'active' : ''}`}
+    <NavLink key={n.to} to={n.to} data-tip={collapsed ? label : undefined} className={({ isActive }) => `nav-link ${sub ? 'nav-sub' : ''} ${isActive ? 'active' : ''}`}
       onMouseEnter={() => prefetchPage(n.to)} onFocus={() => prefetchPage(n.to)} onTouchStart={() => prefetchPage(n.to)}>
       {!sub && <Icon name={icon} size={17} />} <span className="nav-text">{label}</span>
     </NavLink>
   )
   return (
     <aside className="sidebar" aria-label="Navigation">
+      {!collapsed && switcher}
       <nav className="nav-tree">
         {SECTIONS.map((s) => {
           if (s.hide?.(auth)) return null
@@ -136,10 +217,43 @@ function Sidebar({ auth, collapsed, onCollapse }: { auth: Auth; collapsed: boole
           )
         })}
       </nav>
-      <button type="button" className="nav-collapse" aria-pressed={collapsed} title={collapsed ? 'Expand the menu' : 'Collapse the menu'} onClick={onCollapse}>
-        <Icon name="chevron" size={16} className="nav-collapse-icon" /><span className="nav-text">{collapsed ? 'Expand' : 'Collapse'}</span>
+      <button type="button" className="nav-collapse" aria-pressed={collapsed} data-tip={collapsed ? 'Expand the sidebar' : undefined} onClick={onCollapse}>
+        <Icon name="chevron" size={16} className="nav-collapse-icon" /><span className="nav-text">{collapsed ? 'Expand' : 'Collapse sidebar'}</span>
       </button>
     </aside>
+  )
+}
+
+/** The account menu: who you are and where, appearance, account, help, sign out. */
+function UserMenu({ auth, owner, roleLabel }: { auth: Auth; owner: boolean; roleLabel: string }) {
+  const { me, branch } = auth
+  const [appearance] = useAppearance()
+  return (
+    <Menu label="Account" className="tb-user" button={<Avatar name={me?.name || me?.username} size="sm" accent />}>
+      {(close) => (
+        <>
+          <div className="menu-head user-head">
+            <Avatar name={me?.name || me?.username} accent />
+            <span><strong>{me?.name || me?.username}</strong><span>{roleLabel}{branch ? ` · ${branch.code}` : ''}</span></span>
+          </div>
+          <div className="menu-sep" />
+          {owner && auth.can('pos.sell') && (
+            <NavLink to="/pos" className="menu-item" onClick={close}>
+              <span><Icon name="cart" size={15} /> Open POS Till</span><span className="menu-hint mono">{branch?.code}</span>
+            </NavLink>
+          )}
+          <NavLink to="/account" className="menu-item" onClick={close}><span><Icon name="user" size={15} /> My account</span></NavLink>
+          <div className="menu-row">
+            <span>Appearance</span>
+            <Segmented size="sm" label="Appearance" value={appearance} onChange={(a: Appearance) => setAppearance(a)}
+              options={[['light', 'Light'], ['dark', 'Dark'], ['system', 'Auto']]} />
+          </div>
+          <NavLink to="/help" className="menu-item" onClick={close}><span><Icon name="help" size={15} /> Help</span></NavLink>
+          <div className="menu-sep" />
+          <button type="button" className="menu-item" onClick={() => { close(); void auth.logout() }}><span><Icon name="logout" size={15} /> Sign out</span></button>
+        </>
+      )}
+    </Menu>
   )
 }
 
@@ -154,16 +268,18 @@ export function Layout() {
   const pending = queue.length
   const errors = queue.filter((q) => q.status === 'error').length
   const [showQueue, setShowQueue] = useState(false)
+  const [palette, setPalette] = useState(false)
+  usePaletteShortcut(setPalette)
   const [collapsed, setCollapsed] = useState(() => readFlag('kl.navCollapsed'))
   const [drawer, setDrawer] = useState(false)
   const [exporting, setExporting] = useState(false)
-  const [exportError, setExportError] = useState<string | null>(null)
   const roleLabel = (me?.org_role ?? branch?.role ?? '').replace(/([a-z])([A-Z])/g, '$1 $2')
   const businessWide = auth.canOrg('dashboard.view')
   const owner = isOwner(auth)
   const branches = me?.branches ?? []
   const cbms = useCbmsState(me?.active_org_id, auth.canOrg('branches.manage'))
   const home = NAV.find((n) => n.show(auth))?.to ?? '/'
+  const screens = NAV.filter((n) => n.show(auth)).map(({ to, label, icon, subtitle }) => ({ to, label, icon, subtitle }))
 
   // Tab title: the page, then the product.
   useEffect(() => {
@@ -180,137 +296,88 @@ export function Layout() {
 
   const onDashboard = location.pathname.startsWith('/dashboard')
   const dashScoped = onDashboard && businessWide
-  const outletLabel = onDashboard && businessWide && scope === 'all'
-    ? `All outlets (${branches.length})`
-    : branch ? `${branch.code} · ${branch.name}` : 'Choose outlet'
   const pickOutlet = (id: number | 'all') => {
     setOutletScope(id)
     if (id === 'all') { if (!onDashboard) navigate('/dashboard') } else void auth.selectBranch(id)
   }
 
   const doExport = async () => {
-    setExportError(null)
     setExporting(true)
     try {
       await exportWorkbook({
         orgName: me?.active_org_name ?? 'business', days: 30,
         branch: businessWide ? (onDashboard ? scope : 'all') : 'all', businessWide,
       })
+      toast.success('Excel workbook downloaded', { detail: 'Last 30 days: outlets, products, payments and stock lists' })
     } catch (e) {
-      setExportError((e as Error).message)
+      toast.error('Export failed', { detail: (e as Error).message })
     } finally {
       setExporting(false)
     }
   }
+  const switcher = (compact?: boolean) => branches.length > 0 || (me?.businesses.length ?? 0) > 1
+    ? <Switcher auth={auth} compact={compact} onDashboard={onDashboard} scope={scope} pickOutlet={pickOutlet} />
+    : null
 
   return (
     <div className={`shell app-shell ${collapsed ? 'nav-collapsed' : ''} ${drawer ? 'nav-open' : ''}`}>
       {showQueue && pending > 0 && <SyncQueue queue={queue} onClose={() => setShowQueue(false)} />}
+      {palette && <CommandPalette screens={screens} products={auth.can('catalog.view') || auth.canOrg('catalog.view')} onClose={() => setPalette(false)} />}
       <header className="topbar">
         <button type="button" className="icon-btn tb-burger" aria-label="Menu" aria-expanded={drawer} onClick={() => setDrawer(!drawer)}>
           <Icon name="menu" size={18} />
         </button>
         <NavLink to={home} className="tb-brand" aria-label="KiteLedger home">
-          <KiteMark size={24} />
-          <span className="tb-brand-text"><strong>KiteLedger</strong><span>by Paperkite</span></span>
+          <span className="tb-app-icon" aria-hidden><KiteMark size={18} /></span>
+          <span className="tb-brand-text"><strong>KiteLedger</strong></span>
         </NavLink>
-
-        {/* On the owner's dashboard its scope bar is the only switcher; every other page keeps these
-            (the till, stock and branch pages need an outlet, and people without the dashboard switch here). */}
-        <div className="tb-context">
-          {!dashScoped && (me?.businesses.length ?? 0) > 1 && (
-            <Menu label="Business" className="tb-business" button={<><Icon name="building" size={15} /><span className="tb-pill-text">{me?.active_org_name ?? 'Choose business'}</span></>}>
-              {(close) => me!.businesses.map((b) => (
-                <button key={b.id} type="button" role="menuitemradio" aria-checked={b.id === me!.active_org_id} className="menu-item"
-                  onClick={() => { close(); setOutletScope('all'); setGroupView(false); void auth.selectBusiness(b.id) }}>
-                  <span>{b.name}</span><span className="menu-hint mono">{b.code}</span>
-                </button>
-              ))}
-            </Menu>
-          )}
-          {!dashScoped && branches.length > 0 && (
-            <Menu label="Outlet" className="tb-outlet" button={<><Icon name="store" size={15} /><span className="tb-pill-text">{outletLabel}</span></>}>
-              {(close) => (
-                <>
-                  {businessWide && branches.length > 1 && (
-                    <>
-                      <button type="button" role="menuitemradio" aria-checked={onDashboard && scope === 'all'} className="menu-item"
-                        onClick={() => { close(); pickOutlet('all') }}>
-                        <span>All outlets <span className="menu-hint">overview</span></span><span className="menu-hint fig">{branches.length}</span>
-                      </button>
-                      <div className="menu-sep" />
-                    </>
-                  )}
-                  {branches.map((b) => (
-                    <button key={b.id} type="button" role="menuitemradio" aria-checked={b.id === branch?.id && !(onDashboard && scope === 'all')} className="menu-item"
-                      onClick={() => { close(); pickOutlet(b.id) }}>
-                      <span>{b.name}</span><span className="menu-hint mono">{b.code}</span>
-                    </button>
-                  ))}
-                </>
-              )}
-            </Menu>
-          )}
-        </div>
-
+        <div className="tb-phone-switcher">{switcher(true)}</div>
+        <button type="button" className="tb-search" onClick={() => setPalette(true)} aria-label="Search screens and products (Command K)">
+          <Icon name="search" size={15} /><span>Search</span><kbd>⌘K</kbd>
+        </button>
         <span className="spacer" />
         <DatePill />
         {cbms && (
-          <NavLink to="/compliance" className={`tb-status ${cbms}`} title="IRD CBMS real-time posting (Tax & IRD → settings)">
+          <NavLink to="/compliance" className={`tb-status ${cbms}`} data-tip="IRD CBMS real-time posting (Tax & IRD → settings)">
             IRD CBMS: {CBMS_LABEL[cbms]}
           </NavLink>
         )}
         {(!online || pending > 0 || auth.offlineSession) && (
           <span className="tb-sync" role="status">
-            {!online && <span className="tb-flag warn">Offline</span>}
+            {!online && <span className="tb-flag warn"><Icon name="wifiOff" size={13} /> Offline</span>}
             {auth.offlineSession && <span className="tb-flag warn">Offline sign-in</span>}
             {pending > 0 && (
-              <button type="button" className={`tb-flag ${errors ? 'bad' : 'warn'}`} title="Sales made offline, waiting to sync" onClick={() => setShowQueue(true)}>
-                <span className="fig">{pending}</span> to sync{errors ? `, ${errors} failed` : ''}
+              <button type="button" className={`tb-flag ${errors ? 'bad' : 'warn'}`} data-tip="Sales made offline, waiting to sync" onClick={() => setShowQueue(true)}>
+                <Icon name="sync" size={13} /><span className="fig">{pending}</span> to sync{errors ? `, ${errors} failed` : ''}
               </button>
             )}
           </span>
         )}
         {!dashScoped && (businessWide || auth.can('reports.view')) && (
-          <button type="button" className="tb-pill tb-export" onClick={() => void doExport()} disabled={exporting}
-            title={exportError ?? 'Excel workbook: last 30 days, outlets, products, payments and stock lists'}>
-            <Icon name="download" size={15} /><span className="tb-pill-text">{exporting ? 'Exporting…' : exportError ? 'Export failed' : 'Export Excel'}</span>
+          <button type="button" className={`icon-btn tb-export ${exporting ? 'is-busy' : ''}`} onClick={() => void doExport()} disabled={exporting}
+            aria-label="Export Excel workbook (last 30 days)" data-tip="Export Excel (last 30 days)">
+            <Icon name="download" size={18} />
           </button>
         )}
-        <Menu label="Account" className="tb-user" button={<span className="avatar avatar-sm">{initials(me?.name || me?.username)}</span>}>
-          {(close) => (
-            <>
-              <div className="menu-head"><strong>{me?.name || me?.username}</strong><span>{roleLabel}</span></div>
-              <div className="menu-sep" />
-              {owner && auth.can('pos.sell') && (
-                <NavLink to="/pos" className="menu-item" onClick={close}>
-                  <span><Icon name="cart" size={15} /> Open POS Till</span><span className="menu-hint mono">{branch?.code}</span>
-                </NavLink>
-              )}
-              <NavLink to="/account" className="menu-item" onClick={close}><span><Icon name="user" size={15} /> My account</span></NavLink>
-              <NavLink to="/help" className="menu-item" onClick={close}><span><Icon name="help" size={15} /> Help</span></NavLink>
-              <div className="menu-sep" />
-              <button type="button" className="menu-item" onClick={() => { close(); void auth.logout() }}><span><Icon name="logout" size={15} /> Log out</span></button>
-            </>
-          )}
-        </Menu>
+        <NotificationCenter onOpenQueue={() => setShowQueue(true)} />
+        <UserMenu auth={auth} owner={owner} roleLabel={roleLabel} />
       </header>
 
       <div className="shell-body">
-        <Sidebar auth={auth} collapsed={collapsed} onCollapse={() => { writeFlag('kl.navCollapsed', !collapsed); setCollapsed(!collapsed) }} />
+        <Sidebar auth={auth} collapsed={collapsed} switcher={switcher()} onCollapse={() => { writeFlag('kl.navCollapsed', !collapsed); setCollapsed(!collapsed) }} />
         {drawer && <div className="nav-scrim" onClick={() => setDrawer(false)} aria-hidden />}
         <main className="content">
           {me?.test_login && (
             <div className="alert alert-warn test-login-banner" role="status">
-              Test sign-in is on: anyone on this network can sign in as any user. Set <code>IMS_TEST_LOGIN=false</code> before real use
+              <Icon name="alert" size={16} /><span>Test sign-in is on: anyone on this network can sign in as any user. Set <code>IMS_TEST_LOGIN=false</code> before real use</span>
             </div>
           )}
           {branch || me?.org_role
             ? <ErrorBoundary key={location.pathname}><Suspense fallback={onDashboard ? <DashboardSkeleton /> : <PageSkeleton tiles={location.pathname.startsWith('/inventory') ? 4 : 0} />}><Outlet /></Suspense></ErrorBoundary>
             : me?.is_platform_admin && !me.businesses.length
-              ? <div className="empty">This is an operator account. Businesses, branches and admin accounts are managed in the operator console</div>
+              ? <EmptyState icon="shield" title="This is an operator account">Businesses, branches and admin accounts are managed in the operator console.</EmptyState>
               : !branches.length
-                ? <div className="empty">You have no outlet yet: ask an administrator to give you a role at one.</div>
+                ? <EmptyState icon="store" title="No outlet yet">Ask an administrator to give you a role at an outlet; it appears here as soon as they do.</EmptyState>
                 : <PageSkeleton />}
         </main>
       </div>

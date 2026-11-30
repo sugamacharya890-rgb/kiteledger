@@ -348,17 +348,6 @@
   .pos-bar .btn-ghost { padding: 0 10px; }
 }
 @media (max-width: 760px) {
-  .shell { flex-direction: column; }
-  .sidebar { width: auto; padding: 8px 12px; height: auto; position: static; border-right: 0; border-bottom: 1px solid var(--border); flex-direction: column; }
-  .brand { padding: 2px 4px 8px; }
-  .nav-group, .sidebar-me { display: none; }
-  .sidebar-foot { margin-top: 8px; padding-top: 8px; }
-  .branch-pick { padding: 0 0 8px; }
-  .sidebar nav { flex-direction: row; overflow-x: auto; }
-  .nav-link { white-space: nowrap; }
-  .content { padding: 16px; }
-  .search { width: 100%; }
-  .grid-2 { grid-template-columns: 1fr; }
   .overview > div { border-left: 0; padding: 8px 0; }
   .stats { grid-template-columns: 1fr; }
 }
@@ -1601,7 +1590,7 @@ html[data-theme="dark"] .datepick-btn { background: var(--surface-2); }
   background: var(--bar); border-bottom: 0.5px solid var(--border-strong);
   -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%);
 }
-.tb-brand { flex: none; width: 216px; display: flex; align-items: center; gap: 10px; padding: 4px 8px; border-radius: 8px; color: var(--text-primary); text-decoration: none; }
+.tb-brand { flex: none; width: 232px; display: flex; align-items: center; gap: 10px; padding: 4px 8px; border-radius: 8px; color: var(--text-primary); text-decoration: none; }
 .tb-brand:hover { background: var(--fill); text-decoration: none; }
 .tb-brand-text { display: flex; flex-direction: column; line-height: 1.1; }
 .tb-brand-text strong { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
@@ -1636,7 +1625,7 @@ button.tb-flag { cursor: pointer; }
 .tb-burger { display: none; }
 .shell-body { flex: 1; display: flex; min-height: 0; }
 .sidebar {
-  width: 240px; flex-shrink: 0; position: sticky; top: 52px; height: calc(100vh - 52px); overflow-y: auto; padding: 12px 10px;
+  width: 256px; flex-shrink: 0; position: sticky; top: 52px; height: calc(100vh - 52px); overflow-y: auto; padding: 12px 10px;
   display: flex; flex-direction: column; gap: 2px; background: var(--bar); border-right: 0.5px solid var(--border-strong); color: var(--text-primary);
   -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%);
   transition: width var(--t-slow) var(--spring);
@@ -1667,6 +1656,33 @@ button.tb-flag { cursor: pointer; }
 .nav-collapsed .nav-link, .nav-collapsed .nav-collapse { justify-content: center; padding: 6px 0; }
 .nav-collapsed .nav-collapse-icon { transform: rotate(-90deg); }
 .nav-scrim { display: none; }
+/* business / branch switcher: the card at the top of the sidebar (and the top bar on a phone) */
+.switcher { margin: 0 0 10px; }
+.switcher-btn {
+  width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 8px; border-radius: 10px; cursor: pointer; text-align: left; font: inherit; color: var(--text-primary);
+  background: var(--surface-1); border: 0; box-shadow: var(--shadow);
+  transition: box-shadow var(--t-fast) var(--ease), transform var(--t-mid) var(--bounce);
+}
+html[data-theme="dark"] .switcher-btn { background: var(--surface-2); }
+.switcher-btn:hover { box-shadow: var(--shadow-md); }
+.switcher-btn:active { transform: scale(0.98); }
+.switcher-icon { width: 34px; height: 34px; border-radius: 8px; flex: none; display: grid; place-items: center; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; letter-spacing: 0.02em; }
+.switcher-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.switcher-text strong { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.switcher-text span { font-size: 12px; color: var(--text-muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.switcher-chev { color: var(--text-faint); }
+.switcher-pop { left: 0; right: auto; min-width: 300px; }
+.switcher-compact { margin: 0; min-width: 0; }
+.switcher-compact .switcher-btn { box-shadow: none; background: var(--fill); padding: 4px 8px 4px 4px; height: 34px; }
+.switcher-compact .switcher-icon { width: 26px; height: 26px; border-radius: 6px; font-size: 10px; }
+.switcher-compact .switcher-pop { right: auto; width: min(320px, calc(100vw - 16px)); }
+.tb-phone-switcher { display: none; min-width: 0; }
+.tb-app-icon { width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 62%, #fff), var(--accent)); --kl-ink: #fff; --kl-mark-facet: #cfe6ff; --kl-card: var(--accent); }
+.tb-export.is-busy { opacity: 0.6; }
+.menu-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 10px; font-size: 13.5px; }
+.user-head { flex-direction: row; align-items: center; gap: 10px; }
+.user-head > span { display: flex; flex-direction: column; min-width: 0; }
+.test-login-banner { margin-bottom: 24px; }
 .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .content { padding: 32px 40px 64px; flex: 1; min-width: 0; max-width: 1480px; width: 100%; margin: 0 auto; }
 .app-shell .content > :not(.alert) { animation: page-in var(--t-slow) var(--spring) backwards; }
@@ -1677,11 +1693,14 @@ button.tb-flag { cursor: pointer; }
 @media (max-width: 760px) {
   .topbar { gap: 4px; padding: 0 6px; }
   .tb-burger { display: inline-grid; }
+  .tb-phone-switcher { display: block; flex: 1; min-width: 0; }
+  .tb-brand, .tb-search, .tb-export, .tb-date { display: none; }
+  .switcher-compact .switcher-btn { max-width: 100%; }
   .tb-brand-text, .tb-export .tb-pill-text, .tb-business .tb-pill-text { display: none; }
   .tb-outlet .tb-pill { max-width: 160px; }
   .sidebar, .nav-collapsed .sidebar {
     position: fixed; top: 52px; left: 0; bottom: 0; height: auto; width: 272px; z-index: 35; transform: translateX(-104%);
-    transition: transform var(--t-slow) var(--spring); box-shadow: var(--shadow-lg); background: color-mix(in srgb, var(--surface-1) 92%, transparent);
+    transition: transform var(--t-slow) var(--spring); box-shadow: var(--shadow-lg); background: var(--surface-1); -webkit-backdrop-filter: none; backdrop-filter: none;
   }
   .app-shell.nav-open .sidebar { transform: none; }
   .nav-collapsed .nav-text, .nav-collapsed .nav-group, .nav-collapsed .nav-caret { display: revert; }
