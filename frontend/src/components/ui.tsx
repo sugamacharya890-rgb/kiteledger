@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { Icon, initials, type IconName } from './Icon'
 import { api, cursorPath, type Page } from '../lib/api'
 import { moneyProblem, normalizeNumber, parseWhole } from '../lib/money'
 
@@ -55,10 +57,11 @@ export function usePaged<T>(path: string | null) {
 export function Button({
   kind = 'default', busy, why, children, ...rest
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & { kind?: 'default' | 'primary' | 'danger' | 'ghost'; busy?: boolean; why?: string | null }) {
+  // Busy keeps the label in place (no width jump) under a small spinner, and says so to screen readers.
   const button = (
-    <button {...rest} className={`btn btn-${kind} ${rest.className ?? ''}`} disabled={rest.disabled || busy}
-      title={rest.title || (rest.disabled && why) || undefined}>
-      {busy ? '…' : children}
+    <button {...rest} className={`btn btn-${kind} ${busy ? 'is-busy' : ''} ${rest.className ?? ''}`} disabled={rest.disabled || busy}
+      aria-busy={busy || undefined} title={rest.title || (rest.disabled && why) || undefined}>
+      {children}
     </button>
   )
   if (!(rest.disabled && why && !busy)) return button
@@ -161,21 +164,88 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
-  return (
+  // Rendered into <body>: a page that animates or blurs (transform, filter) would otherwise
+  // become the backdrop's containing block and shrink the "full-screen" dim to the page box.
+  return createPortal(
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !edited.current && onClose()}>
-      <div className={`modal ${wide ? 'modal-wide' : ''}`} role="dialog" aria-label={title} onInput={() => { edited.current = true }}>
+      <div className={`modal ${wide ? 'modal-wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} onInput={() => { edited.current = true }}>
         <div className="modal-head">
           <h2>{title}</h2>
-          <button className="icon-btn" onClick={onClose} aria-label="Close">×</button>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" size={14} /></button>
         </div>
         <div className="modal-body">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
 export function ErrorBox({ error }: { error: string | null | undefined }) {
-  return error ? <div className="alert alert-error">{error}</div> : null
+  return error ? <div className="alert alert-error" role="alert"><Icon name="alert-circle" size={16} /><span>{error}</span></div> : null
+}
+
+/**
+ * Segmented control (macOS / iOS): one choice of a few, instead of a row of
+ * pills. Arrow keys move the choice; the selected segment slides in place.
+ */
+export function Segmented<T extends string | number>({ value, onChange, options, label, size }: {
+  value: T; onChange: (v: T) => void; options: [T, ReactNode][]; label: string; size?: 'sm'
+}) {
+  const move = (e: React.KeyboardEvent, i: number) => {
+    const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
+    if (!d) return
+    e.preventDefault()
+    const next = options[(i + d + options.length) % options.length][0]
+    onChange(next)
+    ;(e.currentTarget.parentElement?.children[(i + d + options.length) % options.length] as HTMLElement | undefined)?.focus()
+  }
+  return (
+    <span className={`segmented ${size === 'sm' ? 'seg-sm' : ''}`} role="radiogroup" aria-label={label}>
+      {options.map(([v, text], i) => (
+        <button key={String(v)} type="button" role="radio" aria-checked={v === value} tabIndex={v === value ? 0 : -1}
+          onClick={() => onChange(v)} onKeyDown={(e) => move(e, i)}>{text}</button>
+      ))}
+    </span>
+  )
+}
+
+/** On/off setting (iOS switch). Use for settings that apply at once, not for form choices that are saved later. */
+export function Switch({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
+  return <input type="checkbox" role="switch" className="switch" aria-label={label} checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+}
+
+/** An empty list says what goes there and offers the one action that fills it. */
+export function EmptyState({ icon = 'inbox', title, children, action }: { icon?: IconName; title: string; children?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="empty-state">
+      <span className="empty-icon"><Icon name={icon} size={24} /></span>
+      <strong>{title}</strong>
+      {children && <p>{children}</p>}
+      {action}
+    </div>
+  )
+}
+
+/** A table row holding an EmptyState across all columns. */
+export function EmptyRow({ cols, ...props }: { cols: number } & React.ComponentProps<typeof EmptyState>) {
+  return <tr><td colSpan={cols} className="empty-cell"><EmptyState {...props} /></td></tr>
+}
+
+/** Filled search box (macOS toolbar search). */
+export function SearchField({ value, onChange, placeholder = 'Search', className, autoFocus }: {
+  value: string; onChange: (v: string) => void; placeholder?: string; className?: string; autoFocus?: boolean
+}) {
+  return (
+    <span className={`input-icon search-field ${className ?? 'search'}`}>
+      <Icon name="search" size={15} />
+      <input type="search" value={value} placeholder={placeholder} aria-label={placeholder} autoFocus={autoFocus}
+        onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && value) { e.stopPropagation(); onChange('') } }} />
+    </span>
+  )
+}
+
+export function Avatar({ name, size, accent }: { name: string | null | undefined; size?: 'sm' | 'lg'; accent?: boolean }) {
+  return <span className={`avatar ${size ? `avatar-${size}` : ''} ${accent ? 'avatar-accent' : ''}`} aria-hidden>{initials(name)}</span>
 }
 
 export function Badge({ tone = 'neutral', children }: { tone?: 'neutral' | 'good' | 'warn' | 'bad' | 'info'; children: ReactNode }) {
@@ -211,7 +281,7 @@ export function LoadMore({ more, loading }: { more: (() => void) | null; loading
   if (!more) return null
   return (
     <div className="load-more">
-      <Button onClick={more} busy={loading}>Load more</Button>
+      <Button kind="ghost" onClick={more} busy={loading}>Show more</Button>
     </div>
   )
 }
@@ -224,16 +294,31 @@ export function fmtDate(iso: string | null | undefined, withTime = true) {
     : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
 }
 
+/** Page sections as a segmented control; arrow keys move between them. Wrap the content in <TabPanel> so it cross-fades. */
 export function Tabs<T extends string>({ value, onChange, tabs }: { value: T; onChange: (v: T) => void; tabs: [T, string][] }) {
+  const move = (e: React.KeyboardEvent, i: number) => {
+    const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
+    if (!d) return
+    e.preventDefault()
+    const j = (i + d + tabs.length) % tabs.length
+    onChange(tabs[j][0])
+    ;(e.currentTarget.parentElement?.children[j] as HTMLElement | undefined)?.focus()
+  }
   return (
     <div className="tabs" role="tablist">
-      {tabs.map(([k, label]) => (
-        <button key={k} role="tab" aria-selected={value === k} className={value === k ? 'tab active' : 'tab'} onClick={() => onChange(k)}>
+      {tabs.map(([k, label], i) => (
+        <button key={k} type="button" role="tab" aria-selected={value === k} tabIndex={value === k ? 0 : -1}
+          className={value === k ? 'tab active' : 'tab'} onClick={() => onChange(k)} onKeyDown={(e) => move(e, i)}>
           {label}
         </button>
       ))}
     </div>
   )
+}
+
+/** Tab content that cross-fades when the tab changes (``k`` = the current tab). */
+export function TabPanel({ k, children }: { k: string; children: ReactNode }) {
+  return <div key={k} className="tab-panel" role="tabpanel">{children}</div>
 }
 
 /** "How this page works": a short note at the top of a page. Hidden per
@@ -271,7 +356,7 @@ export function Guide({ id, title, children }: { id: string; title: string; chil
 /** For people who can open a page but not change anything on it: says so,
  *  instead of leaving them looking for buttons their role doesn't get. */
 export function ViewOnly({ children }: { children: ReactNode }) {
-  return <div className="alert alert-info" role="note"><strong>View only.</strong> {children}</div>
+  return <div className="alert alert-info" role="note"><Icon name="eye" size={16} /><span><strong>View only.</strong> {children}</span></div>
 }
 
 /**

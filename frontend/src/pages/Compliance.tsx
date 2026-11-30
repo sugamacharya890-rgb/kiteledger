@@ -1,3 +1,4 @@
+import { toast } from '../lib/toast'
 /** Tax & IRD (payment.md Steps 3–5): statutory reports with exports, CBMS
  * sync dashboard, turnover meter, settings and effective-dated tax rates. */
 import { useState } from 'react'
@@ -149,14 +150,13 @@ function Cbms() {
   const [filter, setFilter] = useState<'pending' | 'failed' | 'synced'>('pending')
   const status = useLoad(() => api<CbmsStatus>('compliance/cbms/status/'), [])
   const posts = useLoad(() => api<{ results: CbmsPost[] }>(`compliance/cbms/${qs({ status: filter })}`), [filter])
-  const [msg, setMsg] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const s = status.data
   const run = async (path: string) => {
     setErr(null)
     try {
       const r = await api<CbmsStatus & { posted?: number; requeued?: number }>(path, { method: 'POST' })
-      setMsg(r.posted != null ? `Posted ${r.posted}` : `Re-queued ${r.requeued}`)
+      toast.success(r.posted != null ? `Posted ${r.posted}` : `Re-queued ${r.requeued}`)
       status.reload()
       posts.reload()
     } catch (e) {
@@ -168,7 +168,6 @@ function Cbms() {
       <ErrorBox error={err || status.error} />
       {s && !s.enabled && <div className="alert alert-warn">CBMS sync is <b>off</b>. Turn it on in Settings once the customer's CBMS login is set (required at Rs 20 crore turnover).</div>}
       {s?.paused_reason && <div className="alert alert-error"><b>Paused:</b> {s.paused_reason}</div>}
-      {msg && <div className="alert alert-good">{msg}</div>}
       {s && (
         <div className="tiles">
           {/* Each tile opens its list below. */}
@@ -221,7 +220,6 @@ interface SettingsData {
 function Settings() {
   const { data, error, setData } = useLoad(() => api<SettingsData>('compliance/settings'), [])
   const [password, setPassword] = useState('')
-  const [msg, setMsg] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   if (!data) return <ErrorBox error={error} />
   const set = (patch: Partial<SettingsData>) => setData({ ...data, ...patch })
@@ -230,7 +228,6 @@ function Settings() {
   )
   const save = async () => {
     setErr(null)
-    setMsg(null)
     try {
       const body: Record<string, unknown> = { ...data }
       delete body.cbms_password_set
@@ -238,7 +235,7 @@ function Settings() {
       if (password) body.cbms_password = password
       setData(await api<SettingsData>('compliance/settings', { method: 'PATCH', body }))
       setPassword('')
-      setMsg('Saved')
+      toast.success('Settings saved')
     } catch (e) {
       setErr((e as Error).message)
     }
@@ -246,7 +243,6 @@ function Settings() {
   return (
     <div className="settings">
       <ErrorBox error={err} />
-      {msg && <div className="alert alert-good">{msg}</div>}
       <section className="card">
         <h2>Seller (printed on every tax invoice)</h2>
         <div className="form-grid">

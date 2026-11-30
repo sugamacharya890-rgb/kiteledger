@@ -219,7 +219,7 @@ export function Layout() {
             (the till, stock and branch pages need an outlet, and people without the dashboard switch here). */}
         <div className="tb-context">
           {!dashScoped && (me?.businesses.length ?? 0) > 1 && (
-            <Menu label="Business" className="tb-business" button={<><Icon name="landmark" size={15} /><span className="tb-pill-text">{me?.active_org_name ?? 'Choose business'}</span></>}>
+            <Menu label="Business" className="tb-business" button={<><Icon name="building" size={15} /><span className="tb-pill-text">{me?.active_org_name ?? 'Choose business'}</span></>}>
               {(close) => me!.businesses.map((b) => (
                 <button key={b.id} type="button" role="menuitemradio" aria-checked={b.id === me!.active_org_id} className="menu-item"
                   onClick={() => { close(); setOutletScope('all'); setGroupView(false); void auth.selectBusiness(b.id) }}>
@@ -274,7 +274,7 @@ export function Layout() {
         {!dashScoped && (businessWide || auth.can('reports.view')) && (
           <button type="button" className="tb-pill tb-export" onClick={() => void doExport()} disabled={exporting}
             title={exportError ?? 'Excel workbook: last 30 days, outlets, products, payments and stock lists'}>
-            <Icon name="upload" size={15} /><span className="tb-pill-text">{exporting ? 'Exporting…' : exportError ? 'Export failed' : 'Export Excel'}</span>
+            <Icon name="download" size={15} /><span className="tb-pill-text">{exporting ? 'Exporting…' : exportError ? 'Export failed' : 'Export Excel'}</span>
           </button>
         )}
         <Menu label="Account" className="tb-user" button={<span className="avatar avatar-sm">{initials(me?.name || me?.username)}</span>}>

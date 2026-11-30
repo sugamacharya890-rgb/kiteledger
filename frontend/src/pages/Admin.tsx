@@ -2,6 +2,7 @@ import { Fragment, useState } from 'react'
 import { Icon, initials } from '../components/Icon'
 import { useAuth } from '../auth'
 import { Badge, Button, ErrorBox, Field, fmtDate, Guide, LoadMore, Modal, PageHead, PageSkeleton, SkeletonRows, Tabs, useLoad, usePaged } from '../components/ui'
+import { toast } from '../lib/toast'
 import { api, qs } from '../lib/api'
 import type { Branch } from '../lib/types'
 
@@ -210,13 +211,11 @@ function UserForm({ user, branches, onClose, onSaved }: { user: User | null; bra
   const [f, setF] = useState({ username: user?.username ?? '', first_name: user?.first_name ?? '', last_name: user?.last_name ?? '', email: user?.email ?? '', password: '', is_active: user?.is_active ?? true, otp_enabled: user?.otp_enabled ?? false })
   const [roles, setRoles] = useState<Role[]>(user?.roles ?? [])
   const [error, setError] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
   const act = async (path: string, done: string) => {
     setError(null)
-    setNotice(null)
     try {
       const r = await api<{ detail?: string }>(`users/${user!.id}/${path}/`, { method: 'POST' })
-      setNotice(r.detail ?? done)
+      toast.success(r.detail ?? done)
     } catch (e) {
       setError((e as Error).message)
     }
@@ -229,7 +228,6 @@ function UserForm({ user, branches, onClose, onSaved }: { user: User | null; bra
   return (
     <Modal title={user ? `Edit ${user.username}` : 'New user'} onClose={onClose} wide>
       <ErrorBox error={error} />
-      {notice && <div className="alert alert-good">{notice}</div>}
       <div className="form-grid">
         <Field label="Username"><input value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} /></Field>
         <Field label={user ? 'New password (leave blank to keep)' : 'Password'}><input type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></Field>

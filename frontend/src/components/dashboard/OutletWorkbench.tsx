@@ -221,7 +221,7 @@ function Inspector({ b, shifts, orgName, canManage }: { b: BranchSummary; shifts
           } finally {
             setExporting(false)
           }
-        }}><Icon name="upload" size={15} /> Export outlet Excel</Button>
+        }}><Icon name="download" size={15} /> Export outlet Excel</Button>
         {canManage && <Button kind="ghost" className="insp-remove" onClick={() => setRemoving(true)}>Remove outlet…</Button>}
       </div>
       {removing && <RemoveOutletModal outlet={{ code: b.code, name: b.name }} onClose={() => setRemoving(false)} />}

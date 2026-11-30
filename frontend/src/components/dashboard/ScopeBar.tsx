@@ -87,7 +87,7 @@ export function ScopeBar({ group, period, onPeriod, outlets, outlet, onAddOutlet
               } finally {
                 setExporting(false)
               }
-            }}><Icon name="upload" size={15} /> Export Excel</Button>
+            }}><Icon name="download" size={15} /> Export Excel</Button>
         </div>
       </div>
       {!group && outlets && outlets.length > 1 && (

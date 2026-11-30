@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth'
 import { BranchPicker, useBranchChoice } from '../components/BranchPicker'
 import { Icon } from '../components/Icon'
@@ -20,7 +21,14 @@ interface Named { id: number; name: string }
 
 export default function Products() {
   const { canOrg, can, branch } = useAuth()
-  const [q, setQ] = useState('')
+  // ?q= (the command palette's product jump) opens the list already searched.
+  const [params] = useSearchParams()
+  const [q, setQ] = useState(params.get('q') ?? '')
+  const [seenQ, setSeenQ] = useState(params.get('q'))
+  if (params.get('q') !== seenQ) {
+    setSeenQ(params.get('q'))
+    setQ(params.get('q') ?? '')
+  }
   const [view, setView] = useState<'active' | 'archived'>('active')
   const [editing, setEditing] = useState<Product | 'new' | null>(null)
   const [formKey, setFormKey] = useState(0) // a new key gives "Save & add another" a blank form

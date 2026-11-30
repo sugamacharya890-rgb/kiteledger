@@ -1,3 +1,4 @@
+import { toast } from '../lib/toast'
 /** Per-till hardware setup: receipt printer, cash drawer, customer display, scanner. */
 import { useState, type ReactNode } from 'react'
 import { openDisplayWindow, testPole } from '../lib/devices/display'
@@ -30,15 +31,13 @@ export function DeviceSettings({ register, storeName, productFor, onClose }: {
 }) {
   const [s, save] = useDeviceSettings()
   const [error, setError] = useState<string | null>(null)
-  const [note, setNote] = useState<string | null>(null)
   const [camera, setCamera] = useState(false)
   const set = (patch: (d: Settings) => Settings) => void save(patch(s))
   const run = async (fn: () => Promise<unknown>, ok?: string) => {
     setError(null)
-    setNote(null)
     try {
       await fn()
-      if (ok) setNote(ok)
+      if (ok) toast.success(ok)
     } catch (e) {
       // Closing the browser's device chooser is not an error worth showing.
       if ((e as Error).name !== 'NotFoundError') setError((e as Error).message)
@@ -52,7 +51,6 @@ export function DeviceSettings({ register, storeName, productFor, onClose }: {
     <Modal title={`Devices · ${register.name}`} onClose={onClose} wide>
       <p className="muted small">Saved on this computer only. Pair each till's hardware on that till.</p>
       <ErrorBox error={error} />
-      {note && <div className="alert alert-good">{note}</div>}
       <div className="device-grid">
         <Section icon="printer" title="Receipt printer">
           <Field label="Connection" hint="Full tax invoices and credit notes always use the print dialog (they need Devanagari).">
@@ -157,7 +155,7 @@ export function DeviceSettings({ register, storeName, productFor, onClose }: {
         </Section>
       </div>
       <div className="modal-foot"><Button kind="primary" onClick={onClose}>Done</Button></div>
-      {camera && <CameraScanner onClose={() => setCamera(false)} onDetected={(code) => { setCamera(false); setNote(`Barcode read: ${code}`) }} />}
+      {camera && <CameraScanner onClose={() => setCamera(false)} onDetected={(code) => { setCamera(false); toast.success(`Barcode read: ${code}`) }} />}
     </Modal>
   )
 }
