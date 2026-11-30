@@ -84,3 +84,75 @@ class ExcelImportTests(TestCase):
         self.assertFalse(imports.import_products(self.w.org, broken_zip)["ok"])
         utf16 = "sku,name,price\nA,B,1\n".encode("utf-16")
         self.assertFalse(imports.import_products(self.w.org, utf16)["ok"])
+
+
+class ProductImportOpeningStockTests(TestCase):
+    """A products file may carry a qty column: opening stock at a branch chosen on screen."""
+
+    WITH_QTY = b"sku,name,price,cost,qty\nNEW1,New One,120.50,90,12\nNEW2,No Stock,10,5,\n"
+
+    def setUp(self):
+        from accounts.models import UserBranchRole
+        from accounts.roles import ORG_ADMIN
+        from tenancy.models import Branch, Organization
+
+        self.w = World()
+        self.org_b = Organization.objects.create(name="Clothing Co", code="cloth")
+        self.other = Branch.objects.create(org=self.org_b, name="Cloth KTM", code="CKTM")
+        UserBranchRole.objects.create(user=self.w.user("admin_b", []), org=self.org_b, role=ORG_ADMIN)
+
+    def upload(self, user, body_branch, data=None, dry_run=False):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        form = {"file": SimpleUploadedFile("p.csv", data or self.WITH_QTY, content_type="text/csv"),
+                "dry_run": "true" if dry_run else "false"}
+        if body_branch is not None:
+            form["branch"] = body_branch.id
+        return self.w.client(user, self.w.a).post("/api/v1/import/products", form)
+
+    def test_qty_books_opening_stock_at_the_chosen_branch_once(self):
+        r = self.upload(self.w.admin, self.w.b)  # header A, chosen B
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertTrue(r.data["ok"], r.data["errors"])
+        self.assertEqual((r.data["opening_stock"], r.data["branch"]["code"]), (1, "B"))
+        item = InventoryItem.objects.get(branch=self.w.b, product__sku="NEW1")
+        self.assertEqual((item.quantity_on_hand, item.weighted_avg_cost_paisa), (12, 9000))
+        self.assertFalse(InventoryItem.objects.filter(branch=self.w.a, product__sku="NEW1").exists())
+        self.assertFalse(InventoryItem.objects.filter(product__sku="NEW2").exists())  # empty qty: no stock
+        r = self.upload(self.w.admin, self.w.b)  # same file again
+        self.assertEqual(r.data["opening_stock"], 0)
+        self.assertEqual(InventoryItem.objects.get(branch=self.w.b, product__sku="NEW1").quantity_on_hand, 12)
+
+    def test_dry_run_shows_the_stock_without_writing(self):
+        r = self.upload(self.w.admin, self.w.b, dry_run=True)
+        self.assertEqual(r.data["opening_stock"], 1)
+        self.assertEqual(r.data["rows"][0]["opening"], "+12 opening stock at B")
+        self.assertFalse(Product.objects.filter(sku="NEW1").exists())
+
+    def test_qty_without_branch_refused(self):
+        r = self.upload(self.w.admin, None)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("branch", r.data)
+        self.assertFalse(Product.objects.filter(sku="NEW1").exists())
+
+    def test_file_without_qty_needs_no_branch(self):
+        r = self.upload(self.w.admin, None, data=PRODUCTS)
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.data["ok"], r.data["errors"])
+
+    def test_other_business_branch_refused(self):
+        r = self.upload(self.w.admin, self.other)
+        self.assertEqual(r.status_code, 400)
+        self.assertFalse(Product.objects.filter(sku="NEW1").exists())
+
+    def test_branch_role_user_cannot_import_products(self):
+        # Products are business-wide (catalog.manage, org roles only); a branch manager, who
+        # may import opening stock at their own branch, can't use this file to book stock.
+        r = self.upload(self.w.manager_a, self.w.a)
+        self.assertEqual(r.status_code, 403)
+        self.assertFalse(InventoryItem.objects.filter(product__sku="NEW1").exists())
+
+    def test_service_refuses_qty_without_a_branch(self):
+        r = imports.import_products(self.w.org, self.WITH_QTY, dry_run=False)
+        self.assertFalse(r["ok"])
+        self.assertFalse(Product.objects.filter(sku="NEW1").exists())

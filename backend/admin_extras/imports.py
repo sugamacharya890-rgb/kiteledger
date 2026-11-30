@@ -15,11 +15,12 @@ from catalog.models import Barcode, Category, Product
 from inventory.models import StockMovement
 from inventory.services import Receipt, receive_stock
 
-PRODUCT_COLUMNS = ["sku", "name", "barcode", "price", "cost", "tax_rate", "tax_inclusive", "category", "unit"]
+# ``qty`` is optional: opening stock at a branch chosen on screen (same rules as the opening-stock import).
+PRODUCT_COLUMNS = ["sku", "name", "barcode", "price", "cost", "tax_rate", "tax_inclusive", "category", "unit", "qty"]
 STOCK_COLUMNS = ["sku", "qty", "cost"]
 
 TEMPLATES = {
-    "products": ",".join(PRODUCT_COLUMNS) + "\nRICE-5KG,Basmati Rice 5kg,8901234567890,850.00,700.00,13,yes,Grocery,pcs\n",
+    "products": ",".join(PRODUCT_COLUMNS) + "\nRICE-5KG,Basmati Rice 5kg,8901234567890,850.00,700.00,13,yes,Grocery,pcs,40\n",
     "opening-stock": ",".join(STOCK_COLUMNS) + "\nRICE-5KG,40,700.00\n",
     # Read by staff/services.py import_staff; joined = AD date, salary = rupees a month.
     "staff": "name,branch,position,phone,joined,salary\nRam Bahadur,KTM,Cashier,9800000000,2024-04-14,18000\n",
@@ -104,8 +105,25 @@ def _bool(raw, default=True):
     return str(raw).strip().lower() in ("1", "yes", "y", "true", "inclusive")
 
 
-def import_products(org, file_bytes, dry_run=True):
-    """Products into one business's catalog (SKUs and barcodes are per business)."""
+def _qty(raw):
+    """Opening stock in a products file: empty = none; else a whole number, 0 or more."""
+    text = str(raw or "").strip()
+    if not text:
+        return 0
+    if not text.isdigit():
+        raise ValueError(f"qty: {raw!r} must be a whole number (no decimals or commas)")
+    return int(text)
+
+
+def import_products(org, file_bytes, dry_run=True, stock_branch=None, by=None):
+    """Products into one business's catalog (SKUs and barcodes are per business).
+
+    An optional ``qty`` column books opening stock at a branch. ``stock_branch``
+    is a callable returning that branch (the view's ``target_branch``, which
+    checks import.run there); it is called only when some row has a qty, so a
+    file without stock needs no branch. Opening stock follows the
+    opening-stock import's rule: one per branch and SKU, so a re-import never
+    doubles it."""
     try:
         reader = _rows(file_bytes)
     except ValueError as e:
@@ -132,6 +150,7 @@ def import_products(org, file_bytes, dry_run=True):
                 owner = Barcode.objects.filter(org=org, code=barcode).exclude(product__sku=sku).first()
                 if owner:
                     raise ValueError(f"barcode {barcode} already belongs to {owner.product.sku}")
+            qty = _qty(raw.get("qty"))
             tax = Decimal((raw.get("tax_rate") or "13").strip())
             if not 0 <= tax <= 100:
                 raise ValueError("tax_rate must be 0-100")
@@ -142,12 +161,28 @@ def import_products(org, file_bytes, dry_run=True):
                 "tax_rate": str(tax), "tax_inclusive": _bool(raw.get("tax_inclusive")),
                 "category": (raw.get("category") or "").strip(), "unit": (raw.get("unit") or "pcs").strip(),
                 "action": "update" if Product.objects.filter(org=org, sku=sku).exists() else "create",
+                "qty": qty,
             })
         except (ValueError, InvalidOperation) as e:
             errors.append({"row": n, "error": str(e)})
     result = {"ok": not errors, "dry_run": dry_run, "rows": rows, "errors": errors,
               "creates": sum(r["action"] == "create" for r in rows),
-              "updates": sum(r["action"] == "update" for r in rows)}
+              "updates": sum(r["action"] == "update" for r in rows), "opening_stock": 0}
+    branch = None
+    if any(r["qty"] for r in rows):
+        if stock_branch is None:
+            result["errors"].append({"row": 1, "error": "The file has a qty column: choose the branch for that opening stock"})
+            result["ok"] = False
+            return result
+        branch = stock_branch()  # 400/403 when the branch isn't allowed
+        already = set(StockMovement.objects.filter(branch=branch, ref_type="opening_stock")
+                      .values_list("product__sku", flat=True))
+        for r in rows:
+            if r["qty"]:
+                r["opening"] = f"skip opening stock (already at {branch.code})" if r["sku"] in already \
+                    else f"+{r['qty']} opening stock at {branch.code}"
+        result["opening_stock"] = sum(1 for r in rows if r["qty"] and r["sku"] not in already)
+        result["branch"] = {"id": branch.id, "code": branch.code, "name": branch.name}
     if dry_run or errors:
         return result
     with transaction.atomic():
@@ -166,6 +201,9 @@ def import_products(org, file_bytes, dry_run=True):
             })
             if r["barcode"]:
                 Barcode.objects.get_or_create(org=org, code=r["barcode"], defaults={"product": product})
+            if branch is not None and r["qty"] and r["sku"] not in already:
+                receive_stock(branch, [Receipt(product.id, r["qty"], r["cost_price_paisa"])], StockMovement.PURCHASE_IN,
+                              by, ref=r["sku"], ref_type="opening_stock", reason="opening stock (products import)")
     return result
 
 

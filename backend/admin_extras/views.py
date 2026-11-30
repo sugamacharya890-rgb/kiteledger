@@ -5,7 +5,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.permissions import HasBranchPerm, HasOrgPerm, HasTargetBranchPerm, can
+from accounts.permissions import HasBranchPerm, HasOrgPerm, HasTargetBranchPerm, can, target_branch
 
 from . import imports
 from .models import AuditLog, log_action
@@ -76,10 +76,13 @@ class ProductImportView(APIView):
 
     def post(self, request):
         data, dry_run = _upload(request)
-        result = imports.import_products(request.org, data, dry_run=dry_run)
+        # A qty column books opening stock at the form's ``branch`` (import.run needed there).
+        result = imports.import_products(request.org, data, dry_run=dry_run, by=request.user,
+                                         stock_branch=lambda: target_branch(request, "import.run"))
         if not dry_run and result["ok"]:
             log_action(request.user, "import.products", request=request, creates=result["creates"],
-                       updates=result["updates"])
+                       updates=result["updates"], opening_stock=result["opening_stock"],
+                       branch=getattr(request, "target_branch", None))
         return Response(result)
 
 
