@@ -23,6 +23,7 @@ import {
   queueOfflineSale, saveCatalog, savePosConfig, syncLocalSeq,
 } from '../lib/offline'
 import { warmImageCache } from '../lib/images'
+import { dueForRefresh } from '../lib/refresh'
 import { driverFor, printDocument, printResult, provisionalSlipHtml } from '../lib/printer'
 import { computeTotals, type DiscountType, type Totals } from '../lib/pricing'
 import { probe, syncQueue, useOnline } from '../lib/sync'
@@ -161,6 +162,23 @@ export default function Pos() {
 
   // On mount, on branch change and whenever the connection comes back.
   useEffect(() => void loadAll(), [online, loadAll])
+
+  // Also when the till comes back into view (another tab imported products, goods were
+  // received, a transfer arrived): at most once a minute, and the server answers
+  // "unchanged" when nothing moved. The cart and shift on screen are kept.
+  const lastCheck = useRef<number | null>(null)
+  useEffect(() => {
+    lastCheck.current = Date.now()
+  }, [loadAll])
+  useEffect(() => {
+    const onShow = () => {
+      if (document.visibilityState !== 'visible' || !online || !dueForRefresh(lastCheck.current, Date.now())) return
+      lastCheck.current = Date.now()
+      void loadAll()
+    }
+    document.addEventListener('visibilitychange', onShow)
+    return () => document.removeEventListener('visibilitychange', onShow)
+  }, [online, loadAll])
 
   // Photos for the product tiles: fetched in idle time, never awaited by a sale.
   const thumbs = useMemo(() => catalog.flatMap((p) => (p.thumb ? [p.thumb] : [])).join('\n'), [catalog])
