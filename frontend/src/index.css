@@ -945,6 +945,14 @@ html[data-theme="dark"] .row-icon.gray { background: #636366; }
 .toolbar { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }
 .toolbar .toolbar-search { margin-left: auto; width: 260px; max-width: 100%; }
 .page-actions .tabs { margin: 0; }
+/* bulk actions for ticked rows: a floating bar at the bottom (macOS selection bar) */
+.selection-bar { position: fixed; left: 50%; bottom: 24px; z-index: 40; transform: translateX(-50%); display: flex; align-items: center; gap: 12px;
+  padding: 8px 8px 8px 16px; border-radius: 14px; background: color-mix(in srgb, var(--surface-1) 88%, transparent); box-shadow: var(--shadow-lg);
+  -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%); animation: bar-up-in var(--t-slow) var(--spring) both; }
+html[data-theme="dark"] .selection-bar { background: color-mix(in srgb, var(--surface-2) 88%, transparent); }
+@keyframes bar-up-in { from { opacity: 0; transform: translate(-50%, 16px); } to { opacity: 1; transform: translate(-50%, 0); } }
+.nowrap { white-space: nowrap; }
+.table tbody tr:has(> .col-check input:checked) { background: var(--accent-soft); }
 /* a setting with its switch on the right (inside sheets and forms) */
 .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-top: 0.5px solid var(--border-strong); margin-top: 8px; }
 .switch-row > span:first-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }

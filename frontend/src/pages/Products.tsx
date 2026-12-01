@@ -5,7 +5,8 @@ import { BranchPicker, useBranchChoice } from '../components/BranchPicker'
 import { Icon } from '../components/Icon'
 import { Availability, ProductDetail } from '../components/ProductDetail'
 import { ProductThumb } from '../components/ProductThumb'
-import { Badge, Button, ErrorBox, Field, Guide, LoadMore, Modal, MoneyInput, PageHead, QtyInput, SkeletonRows, Tabs, useLoad, usePaged } from '../components/ui'
+import { Button, EmptyRow, ErrorBox, Field, Guide, LoadMore, Modal, MoneyInput, PageHead, QtyInput, SearchField, SkeletonRows, Tabs, useLoad, usePaged } from '../components/ui'
+import { toast } from '../lib/toast'
 import { api, qs } from '../lib/api'
 import { barcodeSvg, generateInStoreEan13, symbolModules, typeFor } from '../lib/barcode'
 import { useScannerInput } from '../lib/devices/scanner'
@@ -20,7 +21,7 @@ const CameraScanner = lazy(() => import('../components/CameraScanner').then((m) 
 interface Named { id: number; name: string }
 
 export default function Products() {
-  const { canOrg, can, branch } = useAuth()
+  const { canOrg, can, branch, me } = useAuth()
   // ?q= (the command palette's product jump) opens the list already searched.
   const [params] = useSearchParams()
   const [q, setQ] = useState(params.get('q') ?? '')
@@ -49,31 +50,31 @@ export default function Products() {
   const manage = canOrg('catalog.manage')
   const showCost = manage || can('inventory.view')
 
-  const archive = (p: Product) => void api(`products/${p.id}/${p.archived_at ? 'restore' : 'archive'}/`, { method: 'POST' }).then(reload)
+  const archive = (p: Product, undo = false): Promise<void> => api(`products/${p.id}/${p.archived_at ? 'restore' : 'archive'}/`, { method: 'POST' })
+    .then(() => {
+      reload()
+      if (undo) return
+      const flipped = { ...p, archived_at: p.archived_at ? null : new Date().toISOString() }
+      toast.success(p.archived_at ? `${p.name} restored` : `${p.name} archived`, {
+        detail: p.archived_at ? 'Back on the till and in lists' : 'Hidden from the till; its history stays',
+        action: { label: 'Undo', onClick: () => archive(flipped, true) },
+      })
+    })
+    .catch((e: Error) => { toast.error(`Couldn't ${p.archived_at ? 'restore' : 'archive'} ${p.name}`, { detail: e.message }) })
   const actionsFor = (p: Product) => (
     <>
       <Button kind="ghost" onClick={() => { setViewing(null); setLabels([p]) }}><Icon name="tag" size={16} /> Labels</Button>
       {manage && <>
       <Button kind="ghost" onClick={() => { setViewing(null); setEditing(p) }}>Edit</Button>
       <Button kind="ghost" onClick={() => { setViewing(null); setPricing(p) }}>Branch price</Button>
-      <Button kind="ghost" onClick={() => { setViewing(null); archive(p) }}>{p.archived_at ? 'Restore' : 'Archive'}</Button>
+      <Button kind="ghost" onClick={() => { setViewing(null); void archive(p) }}>{p.archived_at ? 'Restore' : 'Archive'}</Button>
       </>}
     </>
   )
 
   return (
     <div>
-      <PageHead title="Products" sub="Org-wide catalog: prices, tax and barcodes">
-        <span className="input-icon search">
-          <Icon name="search" size={16} />
-          <input placeholder="Search name, SKU or barcode" value={q} onChange={(e) => setQ(e.target.value)} />
-        </span>
-        {selected.size > 0 && (
-          <>
-            <Button onClick={() => setLabels([...selected.values()])}><Icon name="tag" size={16} /> Print labels ({selected.size})</Button>
-            <Button kind="ghost" onClick={() => setSelected(new Map())}>Clear selection</Button>
-          </>
-        )}
+      <PageHead title="Products" sub={`One catalog for ${me?.active_org_name ?? 'the business'}: prices, tax and barcodes`}>
         {manage && <Button kind="primary" onClick={() => setEditing('new')}><Icon name="plus" size={16} /> Add product</Button>}
       </PageHead>
       <Guide id="products" title="Your catalog">
@@ -93,7 +94,10 @@ export default function Products() {
           )}
         </ul>
       </Guide>
-      <Tabs value={view} onChange={setView} tabs={[['active', 'Active'], ['archived', 'Archived']]} />
+      <div className="toolbar">
+        <Tabs value={view} onChange={setView} tabs={[['active', 'Active'], ['archived', 'Archived']]} />
+        <SearchField className="toolbar-search" placeholder="Search name, SKU or barcode" value={q} onChange={setQ} />
+      </div>
       <ErrorBox error={error} />
       <div className="card flush">
         <table className="table">
@@ -106,9 +110,9 @@ export default function Products() {
                   return n
                 })} />
               </th>
-              <th>Product</th><th>Category</th>
-              {showCost && <th className="num">Cost (default)</th>}
-              <th className="num">Price</th><th className="num" title={`Price override at ${branch?.name ?? 'this branch'}`}>Branch price ({branch?.code})</th><th>Tax</th><th className="num" title={`Stock at ${branch?.name ?? 'this branch'}; the catalog itself is business-wide`}>On hand ({branch?.code})</th><th>Availability</th><th />
+              <th>Product</th><th className="hide-sm">Category</th>
+              {showCost && <th className="num hide-sm">Cost</th>}
+              <th className="num">Price</th><th className="num hide-sm" title={`Price override at ${branch?.name ?? 'this branch'}`}>At {branch?.code}</th><th className="hide-sm">Tax</th><th className="num" title={`Stock at ${branch?.name ?? 'this branch'}; the catalog itself is business-wide`}>On hand · {branch?.code}</th><th className="hide-sm">Availability</th><th className="hide-sm" />
             </tr>
           </thead>
           <tbody>
@@ -126,34 +130,49 @@ export default function Products() {
                     </div>
                   </div>
                 </td>
-                <td>{p.category_name ?? <span className="muted">—</span>}</td>
-                {showCost && <td className="num">{npr(p.cost_price_paisa)}</td>}
+                <td className="hide-sm">{p.category_name ?? <span className="zero">—</span>}</td>
+                {showCost && <td className="num hide-sm">{p.cost_price_paisa ? npr(p.cost_price_paisa) : <span className="zero">—</span>}</td>}
                 <td className="num cell-strong">{npr(p.sale_price_paisa)}</td>
-                <td className="num">{p.branch_price_paisa != null ? npr(p.branch_price_paisa) : <span className="muted">—</span>}</td>
-                <td>{p.tax_category_code ?? `${Number(p.tax_rate)}%`} {p.tax_inclusive ? <Badge>incl.</Badge> : <Badge tone="info">excl.</Badge>}</td>
+                <td className="num hide-sm">{p.branch_price_paisa != null ? npr(p.branch_price_paisa) : <span className="zero">—</span>}</td>
+                <td className="nowrap hide-sm">{p.tax_category_code ?? `${Number(p.tax_rate)}%`} <span className="muted small">{p.tax_inclusive ? 'incl.' : 'excl.'}</span></td>
                 <td className={`num ${(p.on_hand ?? 0) < 0 ? 'text-bad' : ''}`}>{p.on_hand ?? <span className="zero">0</span>}</td>
-                <td><Availability onHand={p.on_hand} reorderPoint={p.reorder_point ?? undefined} /></td>
-                <td className="row-actions" onClick={(e) => e.stopPropagation()}>
+                <td className="nowrap hide-sm"><Availability onHand={p.on_hand} reorderPoint={p.reorder_point ?? undefined} /></td>
+                <td className="row-actions hide-sm" onClick={(e) => e.stopPropagation()}>
                   {manage && <Button kind="ghost" onClick={() => setEditing(p)}>Edit</Button>}
                 </td>
               </tr>
             ))}
             {!items.length && loading && <SkeletonRows cols={10} />}
-            {!items.length && !loading && <tr><td colSpan={10} className="empty">No products</td></tr>}
+            {!items.length && !loading && (q
+              ? <EmptyRow cols={10} icon="search" title={`No products match “${q}”`} action={<Button onClick={() => setQ('')}>Clear search</Button>}>Search looks at names, SKUs and barcodes.</EmptyRow>
+              : view === 'archived'
+                ? <EmptyRow cols={10} icon="inbox" title="No archived products" action={<Button onClick={() => setView('active')}>Show active products</Button>}>Products you archive leave the till but keep their history; they wait here to be restored.</EmptyRow>
+                : <EmptyRow cols={10} icon="tag" title="No products yet"
+                    action={manage ? <Button kind="primary" onClick={() => setEditing('new')}><Icon name="plus" size={16} /> Add product</Button> : undefined}>
+                    {manage ? 'Name, sale price and VAT are enough to start. Many at once? Use Import.' : 'The owner or an administrator adds products for the whole business.'}
+                  </EmptyRow>)}
           </tbody>
         </table>
         <LoadMore more={more} loading={loading} />
       </div>
+      {selected.size > 0 && (
+        <div className="selection-bar" role="region" aria-label="Selected products">
+          <span><strong className="fig">{selected.size}</strong> selected</span>
+          <Button kind="primary" onClick={() => setLabels([...selected.values()])}><Icon name="tag" size={16} /> Print labels</Button>
+          <Button kind="ghost" onClick={() => setSelected(new Map())}>Clear</Button>
+        </div>
+      )}
       {viewing && <ProductDetail productId={viewing.id} onClose={() => setViewing(null)} actions={actionsFor(viewing)} />}
       {editing && <ProductForm key={formKey} product={editing === 'new' ? null : editing} onClose={() => setEditing(null)}
         onSaved={(next, saved) => {
           reload()
+          toast.success(editing === 'new' ? `${saved.name} added` : `${saved.name} saved`)
           if (next === 'again') return setFormKey((k) => k + 1)
           setEditing(null)
           if (next === 'print') setLabels([saved])
         }} />}
       {labels && <Suspense fallback={null}><LabelPrint products={labels} onClose={() => setLabels(null)} /></Suspense>}
-      {pricing && <BranchPriceForm product={pricing} onClose={() => setPricing(null)} onSaved={() => { setPricing(null); reload() }} />}
+      {pricing && <BranchPriceForm product={pricing} onClose={() => setPricing(null)} onSaved={() => { toast.success(`Branch price saved for ${pricing.name}`); setPricing(null); reload() }} />}
     </div>
   )
 }
