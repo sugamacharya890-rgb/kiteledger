@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth'
 import { BranchFixed } from '../components/BranchPicker'
 import { Icon } from '../components/Icon'
 import type { BranchAccess } from '../lib/types'
 import { Availability, ProductDetail } from '../components/ProductDetail'
-import { Badge, Button, ErrorBox, Field, fmtDate, Guide, LoadMore, Modal, PageHead, QtyInput, SkeletonRows, Tabs, useLoad, usePaged, ViewOnly } from '../components/ui'
+import { Badge, Button, EmptyRow, ErrorBox, Field, fmtDate, Guide, LoadMore, Modal, PageHead, QtyInput, SearchField, Segmented, SkeletonRows, Switch, Tabs, useLoad, usePaged, ViewOnly } from '../components/ui'
+import { toast } from '../lib/toast'
 import { api, cursorPath, qs, type Page } from '../lib/api'
 import { npr, toRupeesInput } from '../lib/money'
 import { Tile } from '../components/stats'
@@ -28,12 +29,15 @@ function reorderLine(i: Item): ReorderLine {
 }
 
 const FILTERS: Filter[] = ['all', 'low', 'out', 'negative', 'not_stocked']
+const EMPTY_TITLE: Record<Filter, string> = {
+  all: 'No products yet', low: 'Nothing is running low', out: 'Nothing is out of stock', negative: 'Nothing is below zero', not_stocked: 'Every product is stocked here',
+}
 const EMPTY: Record<Filter, string> = {
-  all: 'No products in this business yet. Add them on Products, or import a file.',
-  low: "Nothing is running low. A product shows here once it has a reorder point (set one with the gear icon) and its stock is at or below it.",
-  out: 'Nothing is out of stock.',
-  negative: 'Nothing is below zero.',
-  not_stocked: 'Every product has had stock at this branch.',
+  all: 'Every product in the business gets a row here with what this branch has on hand. Add them on Products, or import a file.',
+  low: 'A product shows here once it has a reorder point (set one with the gear icon) and its stock is at or below it.',
+  out: 'Products that ran out at this branch show here.',
+  negative: 'Products sold past zero show here, to be recounted.',
+  not_stocked: 'Products this branch has never had show here.',
 }
 interface Movement {
   id: number; sku: string; name: string; type: string; qty: number; unit_cost_paisa: number; ref: string
@@ -92,13 +96,8 @@ export default function Inventory() {
 
   return (
     <div>
-      <PageHead title={`Stock · ${branch?.name ?? ''}`} sub="Every product in the business, with what this branch has on hand">
-        {tab === 'stock' && (
-          <span className="input-icon search">
-            <Icon name="search" size={16} />
-            <input placeholder="Search product or SKU" value={q} onChange={(e) => setQ(e.target.value)} />
-          </span>
-        )}
+      <PageHead title="Stock" sub={`${branch?.name ?? ''}${branch ? ` (${branch.code})` : ''} · every product in the business, with what this branch has on hand`}>
+        <Tabs value={tab} onChange={setTab} tabs={[['stock', 'On hand'], ['movements', 'Movements']]} />
       </PageHead>
       {!canAdjust && <ViewOnly>Adjusting stock and reorder points needs a stock role at this branch (manager or inventory clerk). Ask your manager if something here looks wrong.</ViewOnly>}
       <Guide id="inventory" title="Stock at this branch">
@@ -121,16 +120,13 @@ export default function Inventory() {
           onClick={() => { setTab('stock'); setFilter(s?.negative_stock && !s.out_of_stock ? 'negative' : 'out') }}
           action={s?.out_of_stock || s?.negative_stock ? 'Show items' : undefined} />
       </div>
-      <Tabs value={tab} onChange={setTab} tabs={[['stock', 'Stock on hand'], ['movements', 'Movements']]} />
       <ErrorBox error={stock.error || moves.error || summary.error} />
       {tab === 'stock' ? (
         <>
           <div className="toolbar">
-            <div className="chips">
-              {([['all', 'All products'], ['low', 'Low stock'], ['out', 'Out of stock'], ['not_stocked', 'Not stocked here'], ['negative', 'Negative (recount)']] as [Filter, string][]).map(([k, label]) => (
-                <button key={k} className={`chip ${filter === k ? 'active' : ''}`} onClick={() => setFilter(k)}>{label}</button>
-              ))}
-            </div>
+            <Segmented label="Show" value={filter} onChange={setFilter}
+              options={[['all', 'All'], ['low', 'Low'], ['out', 'Out'], ['not_stocked', 'Not stocked here'], ['negative', 'Below zero']]} />
+            <SearchField className="toolbar-search" placeholder="Search product or SKU" value={q} onChange={setQ} />
           </div>
           {(filter === 'low' || filter === 'out') && stock.items.length > 0 && (
             <div className="alert alert-warn restock-bar">
@@ -153,7 +149,7 @@ export default function Inventory() {
           <div className="card flush">
             <table className="table">
               <thead>
-                <tr><th>Product</th><th>Category</th><th className="num">On hand</th><th className="num">Reorder at</th><th className="num">Avg cost</th><th className="num">Value</th><th>Availability</th><th /></tr>
+                <tr><th>Product</th><th className="hide-sm">Category</th><th className="num">On hand</th><th className="num hide-sm">Reorder at</th><th className="num hide-sm">Avg cost</th><th className="num hide-sm">Value</th><th className="hide-sm">Availability</th><th /></tr>
               </thead>
               <tbody>
                 {stock.items.map((i) => (
@@ -167,14 +163,14 @@ export default function Inventory() {
                         </div>
                       </div>
                     </td>
-                    <td>{i.category ?? <span className="muted">—</span>}</td>
+                    <td className="hide-sm">{i.category ?? <span className="muted">—</span>}</td>
                     <td className={`num ${i.quantity_on_hand < 0 ? 'text-bad' : i.stocked && i.quantity_on_hand <= i.reorder_point ? 'text-warn' : ''}`}>
                       {i.quantity_on_hand} <span className="muted small">{i.unit}</span>
                     </td>
-                    <td className="num">{i.reorder_point}</td>
-                    <td className="num">{npr(i.weighted_avg_cost_paisa)}</td>
-                    <td className="num">{i.stocked ? npr(i.value_paisa) : <span className="zero">—</span>}</td>
-                    <td><Availability onHand={i.quantity_on_hand} reorderPoint={i.reorder_point} stocked={i.stocked} /></td>
+                    <td className="num hide-sm">{i.reorder_point || <span className="zero">—</span>}</td>
+                    <td className="num hide-sm">{i.stocked ? npr(i.weighted_avg_cost_paisa) : <span className="zero">—</span>}</td>
+                    <td className="num hide-sm">{i.stocked ? npr(i.value_paisa) : <span className="zero">—</span>}</td>
+                    <td className="hide-sm"><Availability onHand={i.quantity_on_hand} reorderPoint={i.reorder_point} stocked={i.stocked} /></td>
                     <td className="row-actions" onClick={(e) => e.stopPropagation()}>
                       {canOrder && (i.quantity_on_hand <= 0 || i.quantity_on_hand <= i.reorder_point) && (
                         <Button kind="ghost" title="New purchase order for this product" onClick={() => order([i])}>Order</Button>
@@ -185,7 +181,12 @@ export default function Inventory() {
                   </tr>
                 ))}
                 {!stock.items.length && stock.loading && <SkeletonRows cols={8} />}
-                {!stock.items.length && !stock.loading && <tr><td colSpan={8} className="empty">{q ? `No products match “${q}”.` : EMPTY[filter]}</td></tr>}
+                {!stock.items.length && !stock.loading && (q
+                  ? <EmptyRow cols={8} icon="search" title={`No products match “${q}”`} action={<Button onClick={() => setQ('')}>Clear search</Button>}>Search looks at names and SKUs.</EmptyRow>
+                  : <EmptyRow cols={8} icon={filter === 'all' ? 'boxes' : 'check'} title={EMPTY_TITLE[filter]}
+                      action={filter === 'all' ? <Link className="btn btn-primary" to="/products">Add products</Link> : <Button onClick={() => setFilter('all')}>Show all products</Button>}>
+                      {EMPTY[filter]}
+                    </EmptyRow>)}
               </tbody>
             </table>
             <LoadMore more={stock.more} loading={stock.loading} />
@@ -194,22 +195,27 @@ export default function Inventory() {
       ) : (
         <div className="card flush">
           <table className="table">
-            <thead><tr><th>When</th><th>Product</th><th>Type</th><th className="num">Qty</th><th className="num">Unit cost</th><th>Ref</th><th>By</th><th>Reason</th></tr></thead>
+            <thead><tr><th>When</th><th>Product</th><th className="hide-sm">Type</th><th className="num">Qty</th><th className="num hide-sm">Unit cost</th><th className="hide-sm">Ref</th><th className="hide-sm">By</th><th className="hide-sm">Reason</th></tr></thead>
             <tbody>
               {moves.items.map((m) => (
                 <tr key={m.id}>
                   <td>{fmtDate(m.at)}</td>
                   <td><span className="cell-strong">{m.name}</span> <span className="mono muted small">{m.sku}</span></td>
-                  <td><Badge>{m.type.replace(/_/g, ' ')}</Badge></td>
-                  <td className={`num ${m.qty < 0 ? 'text-bad' : 'text-good'}`}>{m.qty > 0 ? `+${m.qty}` : m.qty}</td>
-                  <td className="num">{npr(m.unit_cost_paisa)}</td>
-                  <td className="muted small">{m.ref_type} {m.ref}</td>
-                  <td>{m.by_name}</td>
-                  <td className="small">{m.reason}</td>
+                  <td className="hide-sm"><span className="cap">{m.type.replace(/_/g, ' ')}</span></td>
+                  <td className={`num fig ${m.qty < 0 ? 'text-bad' : 'text-good'}`}>{m.qty > 0 ? `+${m.qty}` : m.qty.toString().replace('-', '−')}</td>
+                  <td className="num hide-sm">{npr(m.unit_cost_paisa)}</td>
+                  <td className="muted small hide-sm">{m.ref_type} {m.ref}</td>
+                  <td className="hide-sm">{m.by_name}</td>
+                  <td className="small hide-sm">{m.reason}</td>
                 </tr>
               ))}
               {!moves.items.length && moves.loading && <SkeletonRows cols={8} />}
-              {!moves.items.length && !moves.loading && <tr><td colSpan={8} className="empty">No movements yet</td></tr>}
+              {!moves.items.length && !moves.loading && (
+                <EmptyRow cols={8} icon="layers" title="No stock movements yet"
+                  action={canOrder ? <Link className="btn btn-default" to="/purchasing">Receive goods</Link> : undefined}>
+                  Every sale, purchase, transfer and adjustment at this branch is logged here, newest first.
+                </EmptyRow>
+              )}
             </tbody>
           </table>
           <LoadMore more={moves.more} loading={moves.loading} />
@@ -247,11 +253,8 @@ function AdjustModal({ item, branch, onClose, onDone }: { item: Item; branch: Br
       <p className="muted">On hand at {branch.code}: {item.quantity_on_hand}. Adjustments are logged as stock movements at the current average cost.</p>
       <BranchFixed name={branch.name} code={branch.code} />
       <div className="form-grid">
-        <Field label="Direction">
-          <select value={dir} onChange={(e) => setDir(e.target.value as 'in' | 'out')}>
-            <option value="out">Remove (damage, loss, expiry)</option>
-            <option value="in">Add (found, correction)</option>
-          </select>
+        <Field label="Direction" hint={dir === 'out' ? 'Damage, loss, expiry' : 'Found, correction, opening stock'}>
+          <Segmented label="Direction" value={dir} onChange={setDir} options={[['out', <><Icon name="minus" size={14} /> Remove</>], ['in', <><Icon name="plus" size={14} /> Add</>]]} />
         </Field>
         <Field label="Quantity"><QtyInput className="" min={1} value={qty} onChange={setQty} /></Field>
       </div>
@@ -266,6 +269,7 @@ function AdjustModal({ item, branch, onClose, onDone }: { item: Item; branch: Br
             setError(null)
             try {
               await api('inventory/adjust/', { branch: branch.id, body: { branch: branch.id, product: item.product, qty: dir === 'in' ? n : -n, reason } })
+              toast.success(`${item.name}: ${dir === 'in' ? 'added' : 'removed'} ${n}`, { detail: `Logged as a stock movement at ${branch.code}` })
               onDone()
             } catch (e) {
               setError((e as Error).message)
@@ -290,10 +294,10 @@ function SettingsModal({ item, branch, onClose, onDone }: { item: Item; branch: 
         <Field label="Reorder point"><QtyInput className="" min={0} value={f.reorder_point} onChange={(n) => setF({ ...f, reorder_point: n })} /></Field>
         <Field label="Reorder quantity"><QtyInput className="" min={0} value={f.reorder_qty} onChange={(n) => setF({ ...f, reorder_qty: n })} /></Field>
       </div>
-      <label className="check">
-        <input type="checkbox" checked={f.allow_negative} onChange={(e) => setF({ ...f, allow_negative: e.target.checked })} />
-        Allow selling below zero (for fast movers whose count lags; flagged for recount)
-      </label>
+      <div className="switch-row">
+        <span><strong>Allow selling below zero</strong><span className="muted small">For fast movers whose count lags; flagged for recount</span></span>
+        <Switch label="Allow selling below zero" checked={f.allow_negative} onChange={(v) => setF({ ...f, allow_negative: v })} />
+      </div>
       <div className="modal-foot">
         <Button onClick={onClose}>Cancel</Button>
         <Button kind="primary" onClick={async () => {
@@ -301,6 +305,7 @@ function SettingsModal({ item, branch, onClose, onDone }: { item: Item; branch: 
           try {
             // By product, so a product never stocked here can get a reorder point too.
             await api('inventory/settings/', { branch: branch.id, body: { branch: branch.id, product: item.product, ...f } })
+            toast.success('Stock settings saved', { detail: `${item.name} at ${branch.code}` })
             onDone()
           } catch (e) {
             setError((e as Error).message)
