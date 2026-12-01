@@ -1,13 +1,19 @@
 import { useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth'
-import { Badge, Button, ErrorBox, Field, fmtDate, Guide, LoadMore, Modal, MoneyInput, PageHead, SkeletonRows, Status, Tabs, useLoad, usePaged } from '../components/ui'
+import { Badge, Button, EmptyRow, ErrorBox, Field, fmtDate, Guide, LoadMore, Modal, MoneyInput, PageHead, SearchField, SkeletonRows, Status, Tabs, useLoad, usePaged } from '../components/ui'
+import { METHOD_LABELS } from '../lib/methods'
+import { toast } from '../lib/toast'
 import { api, qs } from '../lib/api'
 import { moneyProblem, npr, toPaisa } from '../lib/money'
 import { printResult } from '../lib/printer'
 import type { PosConfig, PrintResult, Sale } from '../lib/types'
 
 type Filter = 'all' | 'unprinted' | 'conflicts' | 'review' | 'offline' | 'cancelled'
+const EMPTY: Record<Exclude<Filter, 'all'>, string> = {
+  unprinted: 'Every bill has been printed', conflicts: 'No stock conflicts', review: 'Nothing to review',
+  offline: 'No offline sales', cancelled: 'No cancelled invoices',
+}
 
 interface SaleRow {
   id: number; receipt_number: string; status: string; invoice_type: string; buyer_name: string; payment_method: string
@@ -24,7 +30,7 @@ export default function Sales() {
     return (['unprinted', 'conflicts', 'review', 'offline', 'cancelled'] as string[]).includes(f ?? '') ? (f as Filter) : 'all'
   })
   const [q, setQ] = useState('')
-  const { branch } = useAuth()
+  const { branch, can } = useAuth()
   const path = `sales/${qs({
     q, conflicts: filter === 'conflicts' ? 1 : null, review: filter === 'review' ? 1 : null,
     offline: filter === 'offline' ? 1 : null, cancelled: filter === 'cancelled' ? 1 : null,
@@ -35,35 +41,36 @@ export default function Sales() {
 
   return (
     <div>
-      <PageHead title="Sales & invoices">
-        <input className="search" placeholder="Invoice no., buyer or PAN…" value={q} onChange={(e) => setQ(e.target.value)} />
-      </PageHead>
+      <PageHead title="Sales & invoices" sub={branch ? `${branch.name} (${branch.code}) · every bill, newest first` : undefined} />
       <Guide id="sales" title="Every sale and invoice">
         <ul>
           <li>Search any bill to reprint it, return items or see how it was paid.</li>
           <li>Issued invoices can't be edited (tax rules). To correct one, make a <strong>return</strong>: it issues a credit note and puts the stock back.</li>
         </ul>
       </Guide>
-      <Tabs value={filter} onChange={setFilter} tabs={[['all', 'All'], ['unprinted', 'Unprinted'], ['conflicts', 'Stock conflicts'],
-        ['review', 'Needs review'], ['offline', 'Offline'], ['cancelled', 'Cancelled']]} />
+      <div className="toolbar">
+        <Tabs value={filter} onChange={setFilter} tabs={[['all', 'All'], ['unprinted', 'Unprinted'], ['conflicts', 'Stock conflicts'],
+          ['review', 'Needs review'], ['offline', 'Offline'], ['cancelled', 'Cancelled']]} />
+        <SearchField className="toolbar-search" placeholder="Invoice no., buyer or PAN" value={q} onChange={setQ} />
+      </div>
       <ErrorBox error={error} />
       <div className="card flush">
         <table className="table">
           <thead>
-            <tr><th>Invoice</th><th>Type</th><th>Status</th><th>Date (BS)</th><th>Buyer</th><th>Till</th><th>Paid by</th><th className="num">Total</th><th>Flags</th></tr>
+            <tr><th>Invoice</th><th className="hide-sm">Type</th><th className="hide-sm">Status</th><th>Date (BS)</th><th className="hide-sm">Buyer</th><th className="hide-sm">Till</th><th className="hide-sm">Paid by</th><th className="num">Total</th><th className="hide-sm" /></tr>
           </thead>
           <tbody>
             {items.map((s) => (
               <tr key={s.id} className="clickable" onClick={() => setParams({ id: String(s.id) })}>
                 <td className="mono">{s.receipt_number || <span className="muted">—</span>}</td>
-                <td>{s.invoice_type === 'full' ? 'Tax invoice' : s.invoice_type ? 'Abbreviated' : ''}</td>
-                <td><Status value={s.status === 'voided' && s.receipt_number ? 'cancelled' : s.status} /></td>
-                <td>{s.issued_bs || fmtDate(s.paid_at ?? s.opened_at)}</td>
-                <td>{s.buyer_name}</td>
-                <td>{s.register_code}</td>
-                <td>{s.payment_method}</td>
-                <td className="num">{npr(s.total_paisa)}</td>
-                <td className="flags">
+                <td className="hide-sm">{s.invoice_type === 'full' ? 'Tax invoice' : s.invoice_type ? 'Abbreviated' : ''}</td>
+                <td className="hide-sm"><Status value={s.status === 'voided' && s.receipt_number ? 'cancelled' : s.status} /></td>
+                <td className="fig nowrap">{s.issued_bs || fmtDate(s.paid_at ?? s.opened_at)}</td>
+                <td className="hide-sm">{s.buyer_name || <span className="zero">Walk-in</span>}</td>
+                <td className="hide-sm mono">{s.register_code}</td>
+                <td className="hide-sm">{METHOD_LABELS[s.payment_method] ?? s.payment_method}</td>
+                <td className="num cell-strong">{npr(s.total_paisa)}</td>
+                <td className="flags hide-sm">
                   {s.receipt_number && !s.print_count && <Badge tone="warn">not printed</Badge>}
                   {s.offline && <Badge>offline{s.provisional_ref ? ` · ${s.provisional_ref}` : ''}</Badge>}
                   {s.stock_conflict && !s.conflict_resolution && <Badge tone="bad">stock conflict</Badge>}
@@ -73,7 +80,13 @@ export default function Sales() {
               </tr>
             ))}
             {!items.length && loading && <SkeletonRows cols={9} />}
-            {!items.length && !loading && <tr><td colSpan={9} className="empty">No sales</td></tr>}
+            {!items.length && !loading && (q
+              ? <EmptyRow cols={9} icon="search" title={`No bills match “${q}”`} action={<Button onClick={() => setQ('')}>Clear search</Button>}>Search looks at invoice numbers, buyer names and PAN.</EmptyRow>
+              : filter !== 'all'
+                ? <EmptyRow cols={9} icon="check" title={EMPTY[filter]} action={<Button onClick={() => setFilter('all')}>Show all bills</Button>} />
+                : <EmptyRow cols={9} icon="receipt" title="No sales yet at this branch" action={can('pos.sell') ? <Link className="btn btn-primary" to="/pos">Open the till</Link> : undefined}>
+                    Every bill made on the till shows here, newest first: reprint it, return items or see how it was paid.
+                  </EmptyRow>)}
           </tbody>
         </table>
         <LoadMore more={more} loading={loading} />
@@ -94,10 +107,11 @@ function SaleDetail({ id, onClose }: { id: number; onClose: () => void }) {
   const [actionError, setActionError] = useState<string | null>(null)
   const register = cfg.data?.registers.find((r) => r.id === sale?.register) ?? undefined
 
-  const act = async (fn: () => Promise<unknown>) => {
+  const act = async (fn: () => Promise<unknown>, done?: string) => {
     setActionError(null)
     try {
       await fn()
+      if (done) toast.success(done)
       reload()
     } catch (e) {
       setActionError((e as Error).message)
@@ -118,7 +132,7 @@ function SaleDetail({ id, onClose }: { id: number; onClose: () => void }) {
             {sale.transaction_bs && sale.transaction_bs !== sale.issued_bs && <span>Transaction {sale.transaction_bs} BS</span>}
             <span>Till {sale.register_code}</span>
             <span>{sale.cashier_name}</span>
-            <span>Paid by {sale.payment_method}</span>
+            <span>Paid by {METHOD_LABELS[sale.payment_method] ?? sale.payment_method}</span>
             <Badge tone={sale.print_count ? 'neutral' : 'warn'}>{sale.print_count ? `printed ${sale.print_count}×` : 'not printed'}</Badge>
             {sale.offline && <Badge>offline{sale.provisional_ref ? ` · slip ${sale.provisional_ref}` : ''}</Badge>}
             {sale.cbms_status && <Badge tone={sale.cbms_status.status === 'synced' ? 'good' : sale.cbms_status.status === 'failed' ? 'bad' : 'warn'}>CBMS {sale.cbms_status.status}</Badge>}
@@ -175,7 +189,7 @@ function SaleDetail({ id, onClose }: { id: number; onClose: () => void }) {
           <h3>Payments</h3>
           {sale.payments.map((p) => (
             <div key={p.id} className="list-row">
-              <span>{p.method} <Status value={p.status} /> {p.ref && <span className="muted small">ref {p.ref}</span>}</span>
+              <span>{METHOD_LABELS[p.method] ?? p.method} {p.status !== 'success' && <Status value={p.status} />} {p.ref && <span className="muted small">ref {p.ref}</span>}</span>
               <span>{npr(p.amount_paisa)}{p.change_paisa ? ` (tendered ${npr(p.tendered_paisa)})` : ''}</span>
             </div>
           ))}
@@ -210,10 +224,10 @@ function SaleDetail({ id, onClose }: { id: number; onClose: () => void }) {
             )}
             {sale.stock_conflict && !sale.conflict_resolution && can('conflicts.resolve') && (
               <>
-                <Button onClick={() => act(() => api(`sales/${sale.id}/resolve-conflict/`, { body: { resolution: 'accepted' } }))}>
+                <Button onClick={() => act(() => api(`sales/${sale.id}/resolve-conflict/`, { body: { resolution: 'accepted' } }), 'Conflict accepted: the sale stands')}>
                   Accept (item was there)
                 </Button>
-                <Button kind="danger" onClick={() => act(() => api(`sales/${sale.id}/resolve-conflict/`, { body: { resolution: 'refunded', reason: 'stock conflict refund' } }))}>
+                <Button kind="danger" onClick={() => act(() => api(`sales/${sale.id}/resolve-conflict/`, { body: { resolution: 'refunded', reason: 'stock conflict refund' } }), 'Refunded and cancelled')}>
                   Refund &amp; cancel
                 </Button>
               </>
@@ -227,7 +241,7 @@ function SaleDetail({ id, onClose }: { id: number; onClose: () => void }) {
               </>
             )}
             {mode === 'cancel' && (
-              <Button kind="danger" disabled={!reason.trim()} why="Enter the cancellation reason" onClick={() => act(async () => { await api(`sales/${sale.id}/void/`, { body: { reason } }); setMode(null) })}>
+              <Button kind="danger" disabled={!reason.trim()} why="Enter the cancellation reason" onClick={() => act(async () => { await api(`sales/${sale.id}/void/`, { body: { reason } }); setMode(null) }, `Invoice ${sale.receipt_number} cancelled`)}>
                 Confirm cancellation
               </Button>
             )}
@@ -236,7 +250,7 @@ function SaleDetail({ id, onClose }: { id: number; onClose: () => void }) {
                 why={!toPaisa(amount) ? 'Enter the amount' : !rate ? 'Choose the VAT rate' : 'Enter a reason'} onClick={() => act(async () => {
                 await api(`sales/${sale.id}/debit-note/`, { body: { taxable_paisa: toPaisa(amount), reason, tax_rate: rate } })
                 setMode(null)
-              })}>
+              }, 'Debit note issued')}>
                 Issue debit note
               </Button>
             )}

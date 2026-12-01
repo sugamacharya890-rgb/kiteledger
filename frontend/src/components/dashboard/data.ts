@@ -40,7 +40,8 @@ export const PERIODS: [Period, string][] = [['today', 'Today'], [7, 'Last 7 days
 export const periodDays = (p: Period) => (p === 'today' ? 7 : p)
 export const periodLabel = (p: Period) => PERIODS.find(([v]) => v === p)![1]
 
-export const METHOD_LABELS: Record<string, string> = { cash: 'Cash', fonepay: 'FonePay QR', card: 'Card', wallet: 'Wallet', bank: 'Bank transfer' }
+import { METHOD_LABELS } from '../../lib/methods'
+export { METHOD_LABELS }
 
 export function loadAnalytics(days: number, branch: number | 'all') {
   return api<Analytics>(`reports/analytics${qs({ days: String(days), branch: branch === 'all' ? 'all' : String(branch) })}`)
