@@ -32,8 +32,6 @@ function useOpenShifts(ids: number[]) {
   return shifts
 }
 
-const issuesOf = (b: BranchSummary, fonepay: number) => b.stock_conflicts + b.negative_stock + b.needs_review + b.low_stock + b.pending_pos + fonepay
-
 function StockHealth({ b }: { b: BranchSummary }) {
   if (b.negative_stock) return <span className="health bad">{b.negative_stock} negative</span>
   // out_of_stock includes products never stocked here; those aren't a warning, just a count.
@@ -46,27 +44,13 @@ function StockHealth({ b }: { b: BranchSummary }) {
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kathmandu' })
 
-/** Row 3: outlets on the left, the selected one in the dark inspector on the right. */
+/** More insights → Outlets: the outlets on the left, the selected one in the inspector on the right. */
 export function OutletWorkbench({ data, selected, onSelect, orgName, canManage }: {
   data: DashboardData; selected: number | null; onSelect: (id: number) => void; orgName: string; canManage: boolean
 }) {
   const ids = useMemo(() => data.branches.map((b) => b.branch_id), [data.branches])
   const shifts = useOpenShifts(ids)
-  const [attentionOnly, setAttentionOnly] = useState(false)
-  const fonepayBy = (code: string) => data.fonepay_mismatches.filter((m) => m.branch__code === code).length
-  const attention = {
-    conflicts: data.branches.reduce((a, b) => a + b.stock_conflicts, 0),
-    fonepay: data.fonepay_mismatches.length,
-    review: data.branches.reduce((a, b) => a + b.needs_review, 0),
-    low: data.totals.low_stock,
-    pos: data.totals.pending_pos,
-  }
-  const attentionTotal = attention.conflicts + attention.fonepay + attention.review + attention.low + attention.pos
-  const ATTENTION_ROWS = [
-    ['conflicts', 'Stock conflicts', 'oversold while offline', 'bad'], ['fonepay', 'FonePay mismatches', 'payment vs bill', 'bad'],
-    ['review', 'Sales to review', '', 'warn'], ['low', 'Low stock', 'at or below reorder point', 'warn'], ['pos', 'Purchase orders pending', '', ''],
-  ] as const
-  const rows = attentionOnly ? data.branches.filter((b) => issuesOf(b, fonepayBy(b.code)) > 0) : data.branches
+  const rows = data.branches
   const current = data.branches.find((b) => b.branch_id === selected) ?? data.branches[0]
 
   return (
@@ -75,7 +59,6 @@ export function OutletWorkbench({ data, selected, onSelect, orgName, canManage }
       <section className="panel outlets">
         <header className="panel-head">
           <h2>Outlets <span className="muted fig">{data.branches.length}</span></h2>
-          {attentionOnly && <button type="button" className="link small" onClick={() => setAttentionOnly(false)}>Show all outlets</button>}
         </header>
         <ul className="outlet-list" role="listbox" aria-label="Outlets">
           {rows.map((b) => {
@@ -102,31 +85,7 @@ export function OutletWorkbench({ data, selected, onSelect, orgName, canManage }
               </li>
             )
           })}
-          {!rows.length && <li className="muted outlet-empty">Nothing needs attention</li>}
         </ul>
-      </section>
-      {/* Exceptions only: a row appears when its count is above zero; all clear is one calm line. */}
-      <section className={`panel attention-card ${attentionTotal ? '' : 'is-clear'}`} aria-label="Needs attention">
-        {attentionTotal === 0 ? (
-          <p className="attn-clear"><Icon name="check" size={16} /> All outlets healthy <span className="muted">— 0 issues</span></p>
-        ) : (
-          <>
-            <header className="panel-head">
-              <h2>Needs attention <span className="muted fig">{attentionTotal}</span></h2>
-              <button type="button" className={`attn-pill ${attentionOnly ? 'is-on' : ''}`} aria-pressed={attentionOnly} onClick={() => setAttentionOnly(!attentionOnly)}>
-                {attentionOnly ? 'Showing these outlets' : 'Show only these outlets'}
-              </button>
-            </header>
-            <ul className="attn-rows">
-              {ATTENTION_ROWS.filter(([k]) => attention[k] > 0).map(([k, label, hint, tone]) => (
-                <li key={k} className={tone ? `attn-${tone}` : ''}>
-                  <span>{label}{hint && <span className="muted small"> · {hint}</span>}</span>
-                  <strong className="fig">{attention[k]}</strong>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
       </section>
       </div>
       {current && <Inspector key={current.branch_id} b={current} shifts={shifts[current.branch_id]} orgName={orgName} canManage={canManage} />}

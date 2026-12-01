@@ -391,3 +391,32 @@ export function PageSkeleton({ tiles = 0, rows = 8 }: { tiles?: number; rows?: n
     </div>
   )
 }
+
+/**
+ * A button that opens a small menu (macOS pull-down): closes on outside click,
+ * Escape, or when an item calls ``close``. Items use .menu-item / .menu-sep.
+ */
+export function Menu({ label, button, className, buttonClass = 'tb-pill', align, chevron = true, children }: {
+  label: string; button: ReactNode; className?: string; buttonClass?: string; align?: 'right'; chevron?: boolean
+  children: (close: () => void) => ReactNode
+}) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const down = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); (ref.current?.firstElementChild as HTMLElement | null)?.focus() } }
+    document.addEventListener('pointerdown', down)
+    document.addEventListener('keydown', key)
+    return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key) }
+  }, [open])
+  return (
+    <div className={`menu ${className ?? ''}`} ref={ref}>
+      <button type="button" className={buttonClass} aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen(!open)}>
+        {button}
+        {chevron && <Icon name="chevron" size={14} className="tb-chev" />}
+      </button>
+      {open && <div className={`menu-pop ${align ?? ''}`} role="menu">{children(() => setOpen(false))}</div>}
+    </div>
+  )
+}

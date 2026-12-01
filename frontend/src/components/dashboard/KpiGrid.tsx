@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { npr } from '../../lib/money'
 import { count, Delta, pct } from '../analytics'
-import { CountUp, ProgressRing } from '../motion'
+import { CountUp } from '../motion'
 import type { BranchSummary } from '../stats'
 import { periodLabel, taxIn, type Analytics, type Period } from './data'
 import { adShort, useToday } from './today'
@@ -49,7 +49,7 @@ function Kpi({ label, value, foot, aside, extra, i = 0 }: { label: ReactNode; va
 }
 
 /**
- * Row 1: four figures for the outlets in scope. `today` reads the day totals
+ * Under the revenue hero: four figures for the outlets in scope. `today` reads the day totals
  * from the branch summaries and the last day of the 7-day series.
  */
 export function KpiGrid({ period, analytics, summaries, cbms }: {
@@ -58,9 +58,7 @@ export function KpiGrid({ period, analytics, summaries, cbms }: {
 }) {
   const today = useToday()
   // The period in both calendars where the server gives both: today's date.
-  const periodLine = today
-    ? (period === 'today' ? `${today.today_bs} BS` : `to ${today.today_bs} BS`)
-    : ''
+  const periodLine = today ? `to ${today.today_bs} BS` : ''
   const daily = analytics?.daily ?? []
   const last = daily[daily.length - 1]
   const c = analytics?.current
@@ -74,53 +72,45 @@ export function KpiGrid({ period, analytics, summaries, cbms }: {
   const notStocked = summaries.reduce((a, b) => a + (b.not_stocked ?? 0), 0)
   const out = summaries.reduce((a, b) => a + b.out_of_stock, 0) - notStocked
 
-  const revenue = isToday ? todayRevenue : c?.revenue_paisa
-  // The ring: this period's revenue against the one before (there are no sales targets on the server).
-  const paceBefore = isToday ? last?.previous_revenue_paisa ?? 0 : p?.revenue_paisa ?? 0
   const bills = isToday ? todayBills : c?.transactions
   const profit = isToday ? last?.profit_paisa : c?.gross_profit_paisa
 
+  const avg = isToday ? (todayBills ? Math.round(todayRevenue / todayBills) : 0) : c?.avg_basket_paisa ?? 0
   return (
     <div className="kpi-grid">
       <Kpi
-        label="Total revenue"
-        value={revenue == null || (!isToday && !c) ? null : <CountUp value={revenue} format={npr} />}
-        foot={isToday
-          ? (last ? <Delta now={todayRevenue} before={last.previous_revenue_paisa} label="same day last week" /> : null)
-          : (c && p ? <Delta now={c.revenue_paisa} before={p.revenue_paisa} label={`previous ${analytics!.days} days`} /> : null)}
-        aside={<ProgressRing ratio={paceBefore ? (revenue ?? 0) / paceBefore : null}
-          label={paceBefore ? `${Math.round(((revenue ?? 0) / paceBefore) * 100)}% of the ${isToday ? 'same day last week' : 'previous period'}` : 'Nothing earlier to compare with'} />}
-      />
-      <Kpi
         label="Gross profit"
         value={profit == null ? null : <CountUp value={profit} format={npr} />}
-        i={1}
         foot={isToday
           ? <span className="muted">Margin shows for 7, 30 or 90 days</span>
           : c && (c.margin_bp == null
             ? <span className="muted">No sales in this period</span>
-            : <><span className="kpi-chip">{pct(c.margin_bp)} margin</span> {p && <Delta now={c.gross_profit_paisa} before={p.gross_profit_paisa} label="previous period" />}</>)}
+            : <><span className="kpi-chip">{pct(c.margin_bp)} margin</span> {p && <Delta now={c.gross_profit_paisa} before={p.gross_profit_paisa} label="before" />}</>)}
         aside={<Sparkline values={daily.map((d) => d.profit_paisa)} />}
+      />
+      <Kpi
+        label="Bills"
+        i={1}
+        value={bills == null || (!isToday && !c) ? null : <CountUp value={bills} format={count} />}
+        foot={<span className="muted">{bills ? <>Avg bill <span className="fig">{npr(avg)}</span></> : isToday ? 'No bills yet today' : 'No bills in this period'}</span>}
+        aside={<MicroBars values={daily.map((d) => d.transactions)} highlightLast={isToday} />}
       />
       <Kpi
         label="Inventory value"
         value={<CountUp value={inventory} format={npr} />}
         i={2}
-        foot={<span className="muted">At average cost, {summaries.length === 1 ? summaries[0].code : `${summaries.length} outlets`}{notStocked ? ` · ${count(notStocked)} not stocked` : ''}</span>}
+        foot={<span className="muted">At average cost{notStocked ? ` · ${count(notStocked)} not stocked` : ''}</span>}
         aside={(low + out) > 0
           ? <span className="kpi-pill warn fig">{low} low{out ? ` · ${out} out` : ''}</span>
-          : <span className="kpi-pill quiet">Stock healthy</span>}
+          : <span className="kpi-pill good">Stock healthy</span>}
       />
       <Kpi
-        label="Invoices & VAT"
+        label={isToday ? 'Tax, last 7 days' : 'Tax collected'}
         extra={periodLine && <span className="kpi-period fig" title={today ? `${periodLabel(period)}, ending ${adShort(today.today_ad)}` : undefined}>{periodLine}</span>}
-        value={bills == null || (!isToday && !c) ? null : <CountUp value={bills} format={(n) => `${count(n)} invoice${n === 1 ? '' : 's'}`} />}
+        value={c ? <CountUp value={taxIn(c)} format={npr} /> : null}
         i={3}
-        foot={isToday
-          ? <span className="muted">{todayBills ? `Avg ${npr(Math.round(todayRevenue / todayBills))}` : 'No bills yet today'}</span>
-          : c && <span className="muted" title="VAT and any other tax on these invoices: what customers paid less net sales">Tax <span className="fig">{npr(taxIn(c))}</span></span>}
-        aside={cbms ? <span className={`kpi-pill ${cbms === 'live' ? 'good' : cbms === 'paused' ? 'warn' : 'quiet'}`}>CBMS {cbms}</span>
-          : <MicroBars values={daily.map((d) => d.transactions)} highlightLast={isToday} />}
+        foot={<span className="muted" title="VAT and any other tax on these invoices: what customers paid less net sales">VAT on these invoices</span>}
+        aside={cbms ? <span className={`kpi-pill ${cbms === 'live' ? 'good' : cbms === 'paused' ? 'warn' : 'quiet'}`}>CBMS {cbms}</span> : undefined}
       />
     </div>
   )

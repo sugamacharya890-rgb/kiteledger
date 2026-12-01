@@ -93,15 +93,15 @@ export function StatTile({ label, value, delta, sub }: {
 
 interface TrendPoint { date: string; value: number; previous?: number; extra?: [string, string][] }
 
-export function TrendChart({ points, format, axisFormat, seriesLabel, previousLabel, title }: {
+export function TrendChart({ points, format, axisFormat, seriesLabel, previousLabel, title, height = 320 }: {
   points: TrendPoint[]; format: (v: number) => string; axisFormat: (v: number) => string
-  seriesLabel: string; previousLabel?: string; title: string
+  seriesLabel: string; previousLabel?: string; title: string; height?: number
 }) {
   const [wrap, W] = useWidth()
   const [hover, setHover] = useState<number | null>(null)
   const n = points.length
-  const H = 320
-  const pad = { l: 72, r: 16, t: 16, b: 32 }
+  const H = height
+  const pad = { l: 64, r: 16, t: 16, b: 32 }
   const showPrev = previousLabel != null && points.some((p) => p.previous)
   const max = Math.max(1, ...points.map((p) => Math.max(p.value, showPrev ? p.previous ?? 0 : 0)))
   const ticks = niceTicks(max)

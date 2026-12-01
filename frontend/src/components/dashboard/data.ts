@@ -30,6 +30,8 @@ export interface Analytics {
   top_products: { product_id: number; sku: string; name: string; qty: number; revenue_paisa: number; profit_paisa: number; margin_bp: number | null }[]
   /** Revenue per product category, ranked (the server folds the tail into "Other (n)"). */
   categories: { category: string; revenue_paisa: number; net_paisa: number; profit_paisa: number; margin_bp: number | null; other?: boolean }[]
+  /** Per outlet in scope, for the period (the dashboard's outlet comparison). */
+  branches?: { code: string; name: string; revenue_paisa: number; previous_revenue_paisa: number; transactions: number }[]
 }
 
 /** "Today" is read from the per-branch day totals and the last day of the 7-day series. */

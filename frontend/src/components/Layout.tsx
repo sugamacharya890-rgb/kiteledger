@@ -15,7 +15,7 @@ import { CommandPalette, usePaletteShortcut } from './CommandPalette'
 import { Icon, type IconName } from './Icon'
 import { NotificationCenter } from './NotificationCenter'
 import { SyncQueue } from './SyncQueue'
-import { Avatar, EmptyState, PageSkeleton, Segmented } from './ui'
+import { Avatar, EmptyState, Menu, PageSkeleton, Segmented } from './ui'
 import { setAppearance, useAppearance, type Appearance } from '../lib/theme'
 import { toast } from '../lib/toast'
 
@@ -72,29 +72,6 @@ function writeFlag(key: string, on: boolean) {
   try { if (on) localStorage.setItem(key, '1'); else localStorage.removeItem(key) } catch { /* this visit only */ }
 }
 
-/** A button that opens a small menu; closes on outside click and Escape. */
-function Menu({ label, button, className, children }: { label: string; button: ReactNode; className?: string; children: (close: () => void) => ReactNode }) {
-  const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const down = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
-    document.addEventListener('pointerdown', down)
-    document.addEventListener('keydown', key)
-    return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key) }
-  }, [open])
-  return (
-    <div className={`menu ${className ?? ''}`} ref={ref}>
-      <button type="button" className="tb-pill" aria-haspopup="menu" aria-expanded={open} aria-label={label} onClick={() => setOpen(!open)}>
-        {button}
-        <Icon name="chevron" size={14} className="tb-chev" />
-      </button>
-      {open && <div className="menu-pop" role="menu">{children(() => setOpen(false))}</div>}
-    </div>
-  )
-}
-
 /** Today's BS and AD date from the server, refreshed every half hour (so it turns over at midnight). */
 function DatePill() {
   const [d, setD] = useState<{ today_bs: string; today_ad: string } | null>(null)
@@ -133,7 +110,7 @@ function Switcher({ auth, compact, onDashboard, scope, pickOutlet }: {
   const allBrands = businessWide && businesses.length > 1 && onDashboard && group
   const allOutlets = businessWide && onDashboard && scope === 'all' && !allBrands
   const title = allBrands ? 'All businesses' : me.active_org_name ?? 'Choose a business'
-  const line = allBrands ? `${businesses.length} businesses combined` : allOutlets ? `All outlets · ${branches.length}` : branch ? branch.name : 'Choose an outlet'
+  const line = allBrands ? `${businesses.length} businesses combined` : allOutlets ? (branches.length === 1 ? '1 outlet' : `All ${branches.length} outlets`) : branch ? branch.name : 'Choose an outlet'
   const close = () => setOpen(false)
   return (
     <div className={`switcher menu ${compact ? 'switcher-compact' : ''}`} ref={ref}>
@@ -141,7 +118,7 @@ function Switcher({ auth, compact, onDashboard, scope, pickOutlet }: {
         aria-label={`Working in ${title}, ${line}. Change`}>
         <span className="switcher-icon" aria-hidden>{allBrands ? <Icon name="layers" size={16} /> : allOutlets ? <Icon name="building" size={16} /> : branch?.code ?? '—'}</span>
         <span className="switcher-text">
-          <strong>{compact ? line : title}</strong>
+          <strong>{compact ? (allBrands ? title : allOutlets ? title : branch?.name ?? line) : title}</strong>
           {!compact && <span>{line}{branch && !allOutlets && !allBrands ? ` · ${branch.code}` : ''}</span>}
         </span>
         <Icon name="chevron-up-down" size={15} className="switcher-chev" />

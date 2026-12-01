@@ -17,3 +17,12 @@ export function useToday(): Today | null {
 }
 
 export const adShort = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+
+/** "Good morning" / "Good afternoon" / "Good evening" by the hour in Nepal (outlets keep Nepal time). */
+export function greeting(now: Date = new Date()): string {
+  const hour = Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Asia/Kathmandu' }).format(now))
+  return hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
+}
+
+/** The first word of a person's name, for the greeting ("Sita Rai" → "Sita"); empty when unknown. */
+export const firstName = (name?: string | null) => (name ?? '').trim().split(/\s+/)[0] ?? ''

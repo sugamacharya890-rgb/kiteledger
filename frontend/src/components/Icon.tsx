@@ -77,6 +77,7 @@ const PATHS = {
   'arrow-right': 'M4.5 12h15M14 6.5l5.5 5.5-5.5 5.5',
   'arrow-left': 'M19.5 12h-15M10 6.5 4.5 12l5.5 5.5',
   menu: 'M4 7h16M4 12h16M4 17h16',
+  more: 'M6 12h.01M12 12h.01M18 12h.01', // more actions (…); drawn heavier by .icon-more
 } as const
 
 export type IconName = keyof typeof PATHS

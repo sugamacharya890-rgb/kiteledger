@@ -1,22 +1,29 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../../auth'
 import { npr } from '../../lib/money'
-import { count, nprCompact, pct, RankedBars, TrendChart } from '../analytics'
-import { Badge, ErrorBox, PageSkeleton } from '../ui'
+import { useNavigate } from 'react-router-dom'
+import { count, nprCompact, pct, RankedBars } from '../analytics'
+import { Icon } from '../Icon'
+import { Badge, ErrorBox, TabPanel, Tabs } from '../ui'
+import { AttentionPanel } from './AttentionPanel'
+import { attentionItems, type AttentionItem } from './attention'
+import { RevenueHero } from './RevenueHero'
+import { SkeletonBars, TopProducts } from './TopProducts'
 import { allSummaries, brandFigures, combineAnalytics, exportGroupWorkbook, loadBrands, type BrandData, type BrandFigures } from './brands'
 import { periodDays, periodLabel, type Period } from './data'
 import { useEnterBrand } from './enterBrand'
 import { KpiGrid } from './KpiGrid'
 import { LowStockCard } from './LowStockCard'
-import { ShareBlocks } from './ShareBlocks'
 import { ScopeBar } from './ScopeBar'
 import { DashboardSkeleton } from './Skeleton'
-import { loadToday } from './today'
+import { firstName, greeting, loadToday } from './today'
+
+type GroupTab = 'brands' | 'products' | 'stock'
 
 function Health({ f }: { f: BrandFigures }) {
   if (f.issues) return <Badge tone="bad">{f.issues} to check</Badge>
   if (f.low + f.out) return <Badge tone="warn">{f.out ? `${f.out} out · ` : ''}{f.low} low</Badge>
-  return <span className="muted small">Healthy</span>
+  return <Badge tone="good">Healthy</Badge>
 }
 
 /**
@@ -31,6 +38,8 @@ export function GroupOverview({ period, onPeriod }: { period: Period; onPeriod: 
   const key = `${businesses.map((b) => b.id).join(',')}:${days}`
   const [loaded, setLoaded] = useState<{ key: string; brands: BrandData[] } | null>(null)
   const { enter, busy, error: enterError } = useEnterBrand()
+  const navigate = useNavigate()
+  const [tab, setTab] = useState<GroupTab>('brands')
   useEffect(() => {
     let cancelled = false
     loadBrands(businesses, days).then((brands) => { if (!cancelled) setLoaded({ key, brands }) })
@@ -49,13 +58,26 @@ export function GroupOverview({ period, onPeriod }: { period: Period; onPeriod: 
     .sort((x, y) => y.f.revenue - x.f.revenue)
   const totalRevenue = ranked.reduce((a, r) => a + r.f.revenue, 0)
   const unreadable = brands.filter((b) => b.error)
-  const periodText = periodLabel(period === 'today' ? 7 : period)
+  const periodText = period === 'today' ? 'Last 7 days' : periodLabel(period)
+
+  const items: AttentionItem[] = readable.flatMap((b) => {
+    const d = b.dashboard!
+    return attentionItems(d.branches, d.fonepay_mismatches.length, d.branches.reduce((a, x) => a + x.pending_pos, 0)).map((it) => ({
+      ...it, id: `${b.business.id}:${it.id}`, detail: `${b.business.name}${it.detail ? ` · ${it.detail}` : ''}`,
+      onOpen: it.to ? () => void enter(b.business.id).then(() => navigate(it.to!.startsWith('/dashboard') ? '/dashboard' : it.to!)) : undefined,
+    }))
+  })
+  const heroSummaries = summaries
+  const tabs: [GroupTab, string][] = [['brands', 'Brands'], ['products', 'Top products'], ['stock', 'Low stock']]
 
   return (
     <div className="dash dash-enter">
       <header className="dash-head">
-        <h1>All brands</h1>
-        <p className="dash-sub">{readable.length} brand{readable.length === 1 ? '' : 's'} · {summaries.length} outlet{summaries.length === 1 ? '' : 's'} · {periodLabel(period)} · combined</p>
+        <div>
+          <p className="dash-greet">{greeting()}{firstName(me?.name) ? `, ${firstName(me?.name)}` : ''}</p>
+          <h1>All brands</h1>
+          <p className="dash-sub">{readable.length} brand{readable.length === 1 ? '' : 's'} · {summaries.length} outlet{summaries.length === 1 ? '' : 's'} · {period === 'today' ? 'Today' : periodLabel(period)} · combined</p>
+        </div>
       </header>
 
       <ScopeBar group period={period} onPeriod={onPeriod} onExport={async () => exportGroupWorkbook(brands, days, await loadToday())} />
@@ -67,83 +89,66 @@ export function GroupOverview({ period, onPeriod }: { period: Period; onPeriod: 
         </p>
       )}
 
+      <RevenueHero period={period} analytics={combined} summaries={heroSummaries} scopeText={`${readable.length} brands combined`} />
       <KpiGrid period={period} analytics={combined} summaries={summaries} cbms={null} />
 
-      <div className="dash-analytics">
+      <div className="dash-pair">
+        <AttentionPanel items={fresh ? items : null} />
         <section className="panel">
-          <header className="panel-head"><h2>Top performing brands</h2><span className="muted small">{periodLabel(period)} · by revenue</span></header>
-          {!fresh ? <PageSkeleton rows={4} /> : totalRevenue === 0 ? (
-            <p className="brands-empty">No sales in this period yet. Brands are ranked here by revenue once bills are issued.</p>
-          ) : (
-            <>
-            <ShareBlocks parts={ranked.map(({ b, f }, i) => ({ key: String(b.business.id), label: b.business.name, value: f.revenue, slot: (i % 5) + 1 }))}
-              onSelect={(key) => void enter(Number(key))} />
+          <header className="panel-head"><h2>Brands</h2><span className="muted small">{period === 'today' ? 'Today' : periodLabel(period)} · revenue</span></header>
+          {!fresh ? <SkeletonBars rows={Math.max(2, brands.length)} /> : (
             <RankedBars label="Revenue by brand" rows={ranked.map(({ b, f }) => ({
               key: String(b.business.id), label: b.business.name,
-              sub: `${((f.revenue / totalRevenue) * 100).toFixed(1)}% · ${count(f.invoices)} bills${f.margin == null ? '' : ` · ${pct(f.margin)} margin`}`,
+              sub: `${totalRevenue ? `${((f.revenue / totalRevenue) * 100).toFixed(0)}% · ` : ''}${count(f.invoices)} bill${f.invoices === 1 ? '' : 's'}${f.margin == null ? '' : ` · ${pct(f.margin)} margin`}`,
               value: f.revenue, display: nprCompact(f.revenue), note: <Health f={f} />,
               onSelect: () => void enter(b.business.id),
             }))} />
-            </>
           )}
-        </section>
-        <section className="panel">
-          <header className="panel-head"><h2>Revenue, all brands</h2><span className="muted small">{periodText} vs the period before</span></header>
-          {combined
-            ? <TrendChart title="Revenue per day, all brands" seriesLabel="Revenue" previousLabel="Previous period" format={npr} axisFormat={nprCompact}
-                points={combined.daily.map((d) => ({ date: d.date, value: d.revenue_paisa, previous: d.previous_revenue_paisa, extra: [['Bills', count(d.transactions)]] }))} />
-            : <PageSkeleton rows={4} />}
+          <p className="panel-foot muted small">Choose a brand to open its own dashboard.</p>
         </section>
       </div>
 
-      <section className="brand-grid" aria-label="Brands">
-        {brands.map((b) => {
-          const f = figures.get(b.business.id)
-          return (
-            <button key={b.business.id} type="button" className="brand-card" disabled={busy !== null || !!b.error}
-              title={b.error ?? `Open the ${b.business.name} dashboard`} onClick={() => void enter(b.business.id)}>
-              <span className="brand-card-head">
-                <strong>{b.business.name}</strong>
-                <span className="muted small">{busy === b.business.id ? 'Opening…' : b.dashboard ? `${b.dashboard.branches.length} outlet${b.dashboard.branches.length === 1 ? '' : 's'}` : 'No access'}</span>
-              </span>
-              {b.error ? <span className="muted small">{b.error}</span> : (
-                <>
-                  <span className="brand-card-fig fig">{f ? npr(f.revenue) : '…'}</span>
-                  <span className="muted small">{period === 'today' ? 'Today' : periodLabel(period)}{f ? ` · ${count(f.invoices)} bills` : ''}</span>
-                  <dl className="brand-card-rows">
-                    <div><dt>Gross profit</dt><dd className="fig">{f ? npr(f.profit) : '…'}{f?.margin != null && <span className="muted"> · {pct(f.margin)}</span>}</dd></div>
-                    <div><dt>Inventory</dt><dd className="fig">{f ? npr(f.inventory) : '…'}</dd></div>
-                    <div><dt>Stock</dt><dd>{f ? <Health f={f} /> : '…'}</dd></div>
-                  </dl>
-                  <span className="brand-card-open">Open dashboard <span aria-hidden>→</span></span>
-                </>
-              )}
-            </button>
-          )
-        })}
+      <section className="insights" aria-label="More insights">
+        <header className="insights-head">
+          <h2>More insights</h2>
+          <Tabs value={tab} onChange={setTab} tabs={tabs} />
+        </header>
+        <TabPanel k={tab}>
+          {tab === 'brands' && (
+            <div className="brand-grid">
+              {brands.map((b) => {
+                const f = figures.get(b.business.id)
+                return (
+                  <button key={b.business.id} type="button" className="brand-card" disabled={busy !== null || !!b.error}
+                    title={b.error ?? `Open the ${b.business.name} dashboard`} onClick={() => void enter(b.business.id)}>
+                    <span className="brand-card-head">
+                      <strong>{b.business.name}</strong>
+                      <span className="muted small">{busy === b.business.id ? 'Opening…' : b.dashboard ? `${b.dashboard.branches.length} outlet${b.dashboard.branches.length === 1 ? '' : 's'}` : 'No access'}</span>
+                    </span>
+                    {b.error ? <span className="muted small">{b.error}</span> : (
+                      <>
+                        <span className="brand-card-fig fig">{f ? npr(f.revenue) : <span className="skel" style={{ width: 140, height: 26 }} />}</span>
+                        <span className="muted small">{period === 'today' ? 'Today' : periodLabel(period)}{f ? ` · ${count(f.invoices)} bills` : ''}</span>
+                        <dl className="brand-card-rows">
+                          <div><dt>Gross profit</dt><dd className="fig">{f ? npr(f.profit) : '…'}{f?.margin != null && <span className="muted"> · {pct(f.margin)}</span>}</dd></div>
+                          <div><dt>Inventory</dt><dd className="fig">{f ? npr(f.inventory) : '…'}</dd></div>
+                          <div><dt>Stock</dt><dd>{f ? <Health f={f} /> : '…'}</dd></div>
+                        </dl>
+                        <span className="brand-card-open">Open dashboard <Icon name="chevron-right" size={14} /></span>
+                      </>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+          {tab === 'products' && <TopProducts analytics={combined} periodText={periodText} limit={10} />}
+          {tab === 'stock' && (
+            <LowStockCard onEnterBrand={enter} limit={12}
+              rows={readable.flatMap((b) => b.dashboard!.low_stock.map((r) => ({ ...r, brand: { id: b.business.id, name: b.business.name } })))} />
+          )}
+        </TabPanel>
       </section>
-
-      <div className="dash-ops">
-        <LowStockCard onEnterBrand={enter}
-          rows={readable.flatMap((b) => b.dashboard!.low_stock.map((r) => ({ ...r, brand: { id: b.business.id, name: b.business.name } })))} />
-        <section className="panel dash-products">
-          <header className="panel-head"><h2>Top products, all brands</h2><span className="muted small">{periodText}</span></header>
-          <table className="table top-products">
-            <thead><tr><th>Product</th><th className="num">Qty</th><th className="num">Revenue (Rs)</th><th className="num">Margin</th></tr></thead>
-            <tbody>
-              {combined?.top_products.slice(0, 8).map((p) => (
-                <tr key={p.sku}>
-                  <td><span className="tp-name">{p.name}</span><span className="tp-sku">{p.sku}</span></td>
-                  <td className="num">{count(p.qty)}</td>
-                  <td className="num">{npr(p.revenue_paisa).replace(/^Rs /, '')}</td>
-                  <td className="num">{pct(p.margin_bp)}</td>
-                </tr>
-              ))}
-              {combined && !combined.top_products.length && <tr><td colSpan={4} className="empty">No sales in this period</td></tr>}
-            </tbody>
-          </table>
-        </section>
-      </div>
     </div>
   )
 }
